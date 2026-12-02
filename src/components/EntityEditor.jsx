@@ -178,10 +178,10 @@ export default function EntityEditor({ source, scope, model, proposal, entity, i
     // Clicks inside the form are the form's: they must not reach React Flow's node
     // click, which would reselect the node by its old id after a rename.
     <div className="table-node proposed editing" onKeyDown={onKeyDown} onClick={(e) => e.stopPropagation()}>
-      <Handle type="target" position={Position.Top} id={TABLE_HANDLE_TOP} className="erd-handle" />
+      <Handle type="source" position={Position.Top} id={TABLE_HANDLE_TOP} className="erd-handle" />
       <Handle type="source" position={Position.Bottom} id={TABLE_HANDLE_BOTTOM} className="erd-handle" />
       <div className="table-node__header">
-        <Handle type="target" position={Position.Left} id={TABLE_HANDLE_IN} className="erd-handle" />
+        <Handle type="source" position={Position.Left} id={TABLE_HANDLE_IN} className="erd-handle" />
         <input
           ref={nameRef}
           className={`entity-name ${NO_FLOW}`}
@@ -206,7 +206,7 @@ export default function EntityEditor({ source, scope, model, proposal, entity, i
       {rows.map((r, i) => (
         <div key={i} className="edit-col">
           <div className="edit-col__line">
-            {r.orig && <Handle type="target" position={Position.Left} id={`${r.orig}-in`} className="erd-handle" />}
+            {r.orig && <Handle type="source" position={Position.Left} id={`${r.orig}-in`} className="erd-handle" />}
             <button
               className={`key-toggle ${r.pk ? 'on pk' : ''} ${NO_FLOW}`}
               title={r.pk ? 'Primary key (click to remove)' : 'Make part of the primary key'}
