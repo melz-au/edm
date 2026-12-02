@@ -32,6 +32,11 @@ import {
   clearRelationship,
   emptyProposal,
   freeSpot,
+  addIncludedTables,
+  addOtherTable,
+  removeOtherTable,
+  setMeta,
+  tableScope,
   placeNodes,
   proposedTableId,
   removeEntity,
@@ -61,17 +66,33 @@ const PAGES = [
   { id: 'upload', label: 'Upload CSV' },
 ];
 
-const matchesQuery = (table, query) =>
-  table.name.toLowerCase().includes(query) || table.label.toLowerCase().includes(query);
+// Matches a table's names and, when given, what the data model says about it.
+const matchesQuery = (table, query, meta = null) =>
+  [table.name, table.label, meta?.description, meta?.owner, meta?.notes, ...(meta?.tags ?? [])]
+    .some((v) => v && v.toLowerCase().includes(query));
+
+const loadErd = (source, catalog, schema, infer) =>
+  source === 'demo' ? api.demoErd(infer) : source === 'uc' ? api.ucErd(catalog, schema, infer) : api.lakebaseErd(schema, infer);
 
 export default function App() {
   const rf = useReactFlow();
   const [config, setConfig] = useState(null);
-  const [source, setSource] = useState(null);
+  // The pickers in the sidebar choose what the table list shows.
+  const [pickSource, setPickSource] = useState(null);
   const [catalogs, setCatalogs] = useState([]);
-  const [catalog, setCatalog] = useState('');
+  const [pickCatalog, setPickCatalog] = useState('');
   const [schemas, setSchemas] = useState([]);
-  const [schema, setSchema] = useState('');
+  const [pickSchema, setPickSchema] = useState('');
+  // The schema on the canvas, with its data model. It follows the pickers
+  // until a data model is in use; after that the pickers only browse, and
+  // "Show on the canvas" moves the canvas to the schema being browsed.
+  const [canvas, setCanvas] = useState({ source: null, catalog: '', schema: '' });
+  const { source, catalog, schema } = canvas;
+  // Loaded ERDs of other schemas that the data model has tables from, by scope.
+  const [others, setOthers] = useState(() => new Map());
+  const loadingOthers = useRef(new Set());
+  // The schema being browsed in the sidebar when it isn't the one on the canvas.
+  const [browse, setBrowse] = useState(null); // { key, model, error }
   const [infer, setInfer] = useState(false);
   const [columnMode, setColumnMode] = useState('all');
   const [level, setLevel] = useState('physical');
@@ -126,6 +147,15 @@ export default function App() {
     }
   }, []);
 
+  // Loads the pickers' lists without touching the canvas.
+  const runList = useCallback(async (loader, onResult) => {
+    try {
+      onResult(await loader());
+    } catch (err) {
+      setError(err.message);
+    }
+  }, []);
+
   useEffect(() => {
     api
       .config()
@@ -133,11 +163,11 @@ export default function App() {
         setConfig(cfg);
         defaults.current = { catalog: cfg.defaultCatalog, schema: cfg.defaultSchema };
         const preferred = cfg.sources[cfg.defaultSource]?.available ? cfg.defaultSource : 'demo';
-        setSource(preferred);
+        setPickSource(preferred);
       })
       .catch((err) => {
         setError(`Could not reach the app server: ${err.message}`);
-        setSource('demo');
+        setPickSource('demo');
       });
   }, []);
 
@@ -168,14 +198,31 @@ export default function App() {
   }, [refdataAvailable, refreshPending]);
 
   const scope = scopeName(source, catalog, schema);
+  const pickScope = scopeName(pickSource, pickCatalog, pickSchema);
   const confirmDiscard = useCallback(
     () => !dirty || window.confirm('Discard your unsaved changes to the data model?'),
     [dirty],
   );
-  const guarded = (fn) => (...args) => confirmDiscard() && fn(...args);
 
-  // A data model belongs to one schema: start afresh when the schema changes.
+  // The canvas follows the pickers while no data model is in use.
+  const modelInUse = Boolean(savedModel) || dirty;
   useEffect(() => {
+    if (!pickScope || modelInUse || (pickSource === source && pickScope === scope)) return;
+    setCanvas({ source: pickSource, catalog: pickCatalog, schema: pickSchema });
+  }, [pickScope, modelInUse, pickSource, pickCatalog, pickSchema, source, scope]);
+  const browsing = Boolean(pickScope) && !(pickSource === source && pickScope === scope);
+
+  const showOnCanvas = () => {
+    if (!confirmDiscard()) return;
+    setSavedModel(null);
+    setDirty(false);
+    setCanvas({ source: pickSource, catalog: pickCatalog, schema: pickSchema });
+  };
+
+  // A data model belongs to one schema: start afresh when the canvas schema changes.
+  useEffect(() => {
+    setModel(null);
+    setSelectedId(null);
     setProposal(emptyProposal());
     setSavedModel(null);
     setDirty(false);
@@ -184,6 +231,10 @@ export default function App() {
     setRelEdit(null);
     nextPositions.current = null;
   }, [source, scope]);
+  useEffect(() => {
+    setOthers(new Map());
+    loadingOthers.current = new Set();
+  }, [source, infer]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -192,45 +243,79 @@ export default function App() {
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
 
-  // Source changed: reset and load the first level of choices.
+  // Picked source changed: reset and load the first level of choices.
   useEffect(() => {
-    if (!source) return;
-    setModel(null);
-    setSelectedId(null);
+    if (!pickSource) return;
     setCatalogs([]);
     setSchemas([]);
-    setCatalog('');
-    setSchema('');
-    if (source === 'uc') {
-      run(api.ucCatalogs, (list) => {
+    setPickCatalog('');
+    setPickSchema('');
+    if (pickSource === 'uc') {
+      runList(api.ucCatalogs, (list) => {
         setCatalogs(list);
         const def = defaults.current.catalog;
-        if (def && list.some((c) => c.name === def)) setCatalog(def);
+        if (def && list.some((c) => c.name === def)) setPickCatalog(def);
       });
-    } else if (source === 'lakebase') {
-      run(api.lakebaseSchemas, (list) => {
+    } else if (pickSource === 'lakebase') {
+      runList(api.lakebaseSchemas, (list) => {
         setSchemas(list);
         const def = defaults.current.schema;
         const pick = (def && list.find((s) => s.name === def)) || list.find((s) => s.name === 'public');
-        if (pick) setSchema(pick.name);
+        if (pick) setPickSchema(pick.name);
       });
     }
-  }, [source, run]);
+  }, [pickSource, runList]);
 
-  // Unity Catalog: catalog changed -> load schemas.
+  // Unity Catalog: picked catalog changed -> load schemas.
   useEffect(() => {
-    if (source !== 'uc' || !catalog) return;
+    if (pickSource !== 'uc' || !pickCatalog) return;
     setSchemas([]);
-    setSchema('');
-    run(
-      () => api.ucSchemas(catalog),
+    setPickSchema('');
+    runList(
+      () => api.ucSchemas(pickCatalog),
       (list) => {
         setSchemas(list);
         const def = defaults.current.schema;
-        if (def && list.some((s) => s.name === def)) setSchema(def);
+        if (def && list.some((s) => s.name === def)) setPickSchema(def);
       },
     );
-  }, [source, catalog, run]);
+  }, [pickSource, pickCatalog, runList]);
+
+  // The schema being browsed, when it isn't the one on the canvas.
+  useEffect(() => {
+    if (!browsing) {
+      setBrowse(null);
+      return;
+    }
+    const key = `${pickSource}|${pickScope}`;
+    let live = true;
+    setBrowse({ key, model: null });
+    loadErd(pickSource, pickCatalog, pickSchema, infer)
+      .then((m) => live && setBrowse({ key, model: m }))
+      .catch((err) => live && setBrowse({ key, model: null, error: err.message }));
+    return () => {
+      live = false;
+    };
+  }, [browsing, pickSource, pickCatalog, pickSchema, pickScope, infer]);
+
+  // Other schemas the data model has tables from.
+  const included = proposal.included ?? [];
+  useEffect(() => {
+    if (!source || source === 'demo') return;
+    const needed = [...new Set(included.map(tableScope))].filter(
+      (s) => s !== scope && !others.has(s) && !loadingOthers.current.has(s),
+    );
+    for (const s of needed) {
+      loadingOthers.current.add(s);
+      const [cat, sch] = source === 'uc' ? [s.slice(0, s.indexOf('.')), s.slice(s.indexOf('.') + 1)] : [null, s];
+      loadErd(source, cat, sch, infer)
+        .catch((err) => ({ tables: [], relationships: [], error: err.message }))
+        .then((m) => {
+          loadingOthers.current.delete(s);
+          setOthers((prev) => new Map(prev).set(s, m));
+        });
+    }
+  }, [included, source, scope, infer, others]);
 
   // Load the ERD once the scope is fully chosen.
   useEffect(() => {
@@ -243,7 +328,11 @@ export default function App() {
     }
   }, [source, catalog, schema, infer, run]);
 
-  const merged = useMemo(() => applyProposals(model, { source, scope, proposal }), [model, source, scope, proposal]);
+  const withOthers = useMemo(() => addIncludedTables(model, proposal.included, others), [model, proposal.included, others]);
+  const merged = useMemo(
+    () => applyProposals(withOthers.model, { source, scope, proposal }),
+    [withOthers, source, scope, proposal],
+  );
   const view = useMemo(() => deriveView(merged.model, level), [merged, level]);
 
   const layout = useCallback(() => {
@@ -278,6 +367,8 @@ export default function App() {
     tables: proposal.tables,
     positions: { ...removedPositions(), ...currentPositions() },
     excluded: proposal.excluded ?? [],
+    included: proposal.included ?? [],
+    meta: proposal.meta ?? {},
     relationships: proposal.relationships ?? [],
     cardinality: proposal.cardinality ?? {},
     star: proposal.star ?? {},
@@ -412,6 +503,11 @@ export default function App() {
     const position = rf.getNode(table.id)?.position;
     setSelectedId(null);
     setHoveredId(null);
+    if (table.included) {
+      editProposal(removeOtherTable(proposal, table.id));
+      setNotice(`Removed ${table.label ?? table.name} (from ${table.home}) from the data model. The table and its data are unchanged.`);
+      return;
+    }
     editProposal(excludeTable({ ...proposal, positions: { ...proposal.positions, ...(position && { [table.id]: { ...position } }) } }, table.id));
     setNotice(`Removed ${table.label ?? table.name} from the data model. The table and its data are unchanged; restore it from "Removed from model" in the sidebar.`);
   };
@@ -421,6 +517,25 @@ export default function App() {
     const positions = Object.fromEntries(back.filter((id) => proposal.positions?.[id]).map((id) => [id, proposal.positions[id]]));
     editProposal(includeTable(proposal, back), { ...currentPositions(), ...positions });
     setNotice(null);
+  };
+
+  // Adds a table from the schema being browsed to the data model on the canvas.
+  const addToModel = (table) => {
+    if (browse?.model) setOthers((prev) => (prev.has(pickScope) ? prev : new Map(prev).set(pickScope, browse.model)));
+    const size = { width: NODE_WIDTH, height: nodeHeight(level === 'conceptual' || columnMode === 'none' ? 0 : table.columns.length) };
+    const rects = rf.getNodes().map((n) => ({ ...n.position, width: n.measured?.width ?? NODE_WIDTH, height: n.measured?.height ?? 200 }));
+    const box = canvasRef.current.getBoundingClientRect();
+    const centre = rf.screenToFlowPosition({ x: box.left + box.width / 2, y: box.top + box.height / 2 });
+    const spot = freeSpot(rects, { x: centre.x - size.width / 2, y: centre.y - size.height / 2 }, size, { gap: 16, step: 20 });
+    editProposal(addOtherTable(proposal, table.id), { ...currentPositions(), [table.id]: spot });
+    setSelectedId(table.id);
+  };
+
+  const setEntityMeta = (id, patch) => editProposal(setMeta(proposal, scope, id, patch));
+  // What the model says about an entity; a proposed entity's description is its comment.
+  const metaOf = (table) => {
+    const m = proposal.meta?.[table.id] ?? null;
+    return table.proposed ? { ...(m ?? { owner: null, tags: [], notes: null }), description: table.comment ?? null } : m;
   };
 
   const openModel = (row) => {
@@ -668,7 +783,7 @@ export default function App() {
     });
 
     const displayNodes = nodes.map((n) => {
-      const matches = !query || matchesQuery(n.data.table, query);
+      const matches = !query || matchesQuery(n.data.table, query, metaOf(n.data.table));
       const related = !activeId || n.id === activeId || neighbours.has(n.id);
       const classes = [];
       if (n.id === activeId) classes.push('active');
@@ -686,6 +801,7 @@ export default function App() {
           dq: dqScores.get(n.id),
           editor: n.id === editorFor?.id ? editorFor.props : undefined,
           star: starByTable.get(n.id),
+          meta: metaOf(n.data.table),
         },
         // The node being edited sits above its neighbours while it is larger.
         ...(n.id === editorFor?.id ? { zIndex: 1000, className: 'editing' } : {}),
@@ -693,14 +809,23 @@ export default function App() {
     });
 
     return { displayNodes, displayEdges };
-  }, [nodes, edges, activeId, selectedId, query, categoricalByTable, piiByTable, dqScores, editorFor, starByTable]);
+  }, [nodes, edges, activeId, selectedId, query, categoricalByTable, piiByTable, dqScores, editorFor, starByTable, proposal.meta]);
 
   const filteredTables = useMemo(
     () =>
       (view?.tables ?? [])
-        .filter((t) => !query || matchesQuery(t, query))
+        .filter((t) => !query || matchesQuery(t, query, metaOf(t)))
         .sort((a, b) => a.label.localeCompare(b.label)),
-    [view, query],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [view, query, proposal.meta],
+  );
+  // Tables of the schema being browsed.
+  const browseTables = useMemo(
+    () =>
+      (browse?.model ? deriveView(browse.model, level).tables : [])
+        .filter((t) => !t.external && (!query || matchesQuery(t, query)))
+        .sort((a, b) => a.label.localeCompare(b.label)),
+    [browse, level, query],
   );
 
   const selectedTable = selectedId ? tablesById.get(selectedId) : null;
@@ -778,10 +903,10 @@ export default function App() {
                 return (
                   <button
                     key={s.id}
-                    className={source === s.id ? 'active' : ''}
+                    className={pickSource === s.id ? 'active' : ''}
                     disabled={!available}
                     title={available ? undefined : `${s.label} is not configured for this app`}
-                    onClick={guarded(() => setSource(s.id))}
+                    onClick={() => setPickSource(s.id)}
                   >
                     {s.label}
                   </button>
@@ -790,13 +915,13 @@ export default function App() {
             </div>
           </section>
 
-          {source === 'uc' && (
+          {pickSource === 'uc' && (
             <section>
               {config?.sources.uc.identity && (
                 <div className="conn muted">Querying as {config.sources.uc.identity}</div>
               )}
               <label className="label" htmlFor="catalog">Catalog</label>
-              <select id="catalog" value={catalog} onChange={guarded((e) => setCatalog(e.target.value))}>
+              <select id="catalog" value={pickCatalog} onChange={(e) => setPickCatalog(e.target.value)}>
                 <option value="">Select a catalog…</option>
                 {catalogs.map((c) => (
                   <option key={c.name} value={c.name}>{c.name}</option>
@@ -805,9 +930,9 @@ export default function App() {
               <label className="label" htmlFor="schema">Schema</label>
               <select
                 id="schema"
-                value={schema}
-                disabled={!catalog}
-                onChange={guarded((e) => setSchema(e.target.value))}
+                value={pickSchema}
+                disabled={!pickCatalog}
+                onChange={(e) => setPickSchema(e.target.value)}
               >
                 <option value="">Select a schema…</option>
                 {schemas.map((s) => (
@@ -817,7 +942,7 @@ export default function App() {
             </section>
           )}
 
-          {source === 'lakebase' && (
+          {pickSource === 'lakebase' && (
             <section>
               {config?.sources.lakebase.host && (
                 <div className="conn">
@@ -826,7 +951,7 @@ export default function App() {
                 </div>
               )}
               <label className="label" htmlFor="pg-schema">Schema</label>
-              <select id="pg-schema" value={schema} onChange={guarded((e) => setSchema(e.target.value))}>
+              <select id="pg-schema" value={pickSchema} onChange={(e) => setPickSchema(e.target.value)}>
                 <option value="">Select a schema…</option>
                 {schemas.map((s) => (
                   <option key={s.name} value={s.name}>{s.name}</option>
@@ -966,14 +1091,74 @@ export default function App() {
             </div>
           )}
 
-          {model && (
+          {(model || browsing) && (
             <section className="tables">
+              {browsing && (
+                <div className="browse-bar small">
+                  <div>
+                    Browsing <strong>{pickScope}</strong>.{' '}
+                    {scope ? (
+                      <>The canvas still shows <strong>{savedModel?.name ?? scope}</strong>.</>
+                    ) : (
+                      'Nothing is on the canvas yet.'
+                    )}
+                  </div>
+                  <button className="link" onClick={showOnCanvas} title="Draw this schema on the canvas instead">
+                    Show {pickScope} on the canvas
+                  </button>
+                </div>
+              )}
               <input
                 type="search"
                 placeholder={physical ? 'Search tables…' : 'Search entities…'}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
+              {browsing ? (
+                browse?.error ? (
+                  <div className="error inline">{browse.error}</div>
+                ) : !browse?.model ? (
+                  <p className="muted small">Loading {pickScope}…</p>
+                ) : (
+                  <ul>
+                    {!browseTables.length && <li className="muted small">No tables found in {pickScope}.</li>}
+                    {browseTables.map((t) => {
+                      // A table only drawn as the far end of a link (external) can still be added.
+                      const inModel = tablesById.has(t.id) && !tablesById.get(t.id).external;
+                      const why = !model || !scope
+                        ? 'Open a schema on the canvas first'
+                        : pickSource !== source
+                          ? `Only ${SOURCES.find((x) => x.id === source)?.label ?? source} tables can be added to this model`
+                          : null;
+                      return (
+                        <li key={t.id} className="browse-row">
+                          <button
+                            className={t.id === selectedId ? 'active' : ''}
+                            onClick={() => inModel && focusTable(t.id)}
+                            title={inModel ? 'In the data model: show it on the canvas' : t.comment ?? undefined}
+                          >
+                            <span>
+                              {t.label}
+                              {inModel && <span className="tag ok">in model</span>}
+                            </span>
+                            <span className="muted">{t.columns.length}</span>
+                          </button>
+                          {!inModel && (
+                            <button
+                              className="btn small"
+                              disabled={Boolean(why) || Boolean(editing)}
+                              title={why ?? `Add ${t.label} to the data model on the canvas. The table itself is not changed.`}
+                              onClick={() => addToModel(t)}
+                            >
+                              + Add
+                            </button>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )
+              ) : (
               <ul>
                 {filteredTables.map((t) => (
                   <li key={t.id}>
@@ -986,12 +1171,14 @@ export default function App() {
                       <span>
                         {t.label}
                         {t.proposed && <span className="tag proposed">proposed</span>}
+                        {t.included && <span className="tag">{t.home}</span>}
                       </span>
                       <span className="muted">{t.columns.length}</span>
                     </button>
                   </li>
                 ))}
               </ul>
+              )}
             </section>
           )}
         </aside>
@@ -1082,8 +1269,8 @@ export default function App() {
               )}
             </div>
           )}
-          {!loading && !model && !error && source !== 'demo' && (
-            <div className="overlay">Choose a {source === 'uc' ? 'catalog and schema' : 'schema'} to draw its ERD.</div>
+          {!loading && !model && !error && pickSource !== 'demo' && (
+            <div className="overlay">Choose a {pickSource === 'uc' ? 'catalog and schema' : 'schema'} to draw its ERD.</div>
           )}
 
           {menu && (
@@ -1168,6 +1355,8 @@ export default function App() {
               onEditEntity={selectedTable.proposed ? () => editEntity(selectedTable.name) : null}
               onRemoveEntity={selectedTable.proposed ? () => removeProposed(selectedTable) : null}
               onRemoveFromModel={scope && !selectedTable.proposed && !selectedTable.external ? () => removeFromModel(selectedTable) : null}
+              meta={scope ? metaOf(selectedTable) : null}
+              onMetaChange={scope && !selectedTable.external ? (patch) => setEntityMeta(selectedTable.id, patch) : null}
               starAnnotation={scope ? star[selectedTable.id] ?? null : undefined}
               starIssues={starIssues.filter((i) => i.table === selectedTable.id)}
               onStarChange={scope && !selectedTable.external ? (a) => setStar(selectedTable.id, a) : null}

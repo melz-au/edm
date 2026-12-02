@@ -3,6 +3,7 @@ const CARDINALITY_TEXT = { 'N:1': 'many-to-one', '1:1': 'one-to-one', '1:N': 'on
 import { useState } from 'react';
 import DataQuality from './DataQuality.jsx';
 import StarSection from './StarSection.jsx';
+import MetaSection from './MetaSection.jsx';
 
 function ProfileSection({ table, profile, canProfile, onProfile, linked, mapped, onCreateCodeSet, onMapCodes }) {
   const [busy, setBusy] = useState(false);
@@ -143,6 +144,8 @@ export default function TableDetails({
   onEditEntity,
   onRemoveEntity,
   onRemoveFromModel,
+  meta,
+  onMetaChange,
   onShowDdl,
   starAnnotation,
   starIssues = [],
@@ -193,12 +196,13 @@ export default function TableDetails({
           <div className="details__title">
             {table.label ?? table.name}
             {table.proposed && <span className="tag proposed">proposed</span>}
+            {table.included && <span className="tag" title="Added to the data model from another schema">{table.home}</span>}
           </div>
           <div className="details__subtitle">{table.id}</div>
         </div>
         <button className="icon-btn" onClick={onClose} aria-label="Close details">×</button>
       </div>
-      {table.comment && <p className="details__comment">{table.comment}</p>}
+      {table.comment && !onMetaChange && <p className="details__comment">{table.comment}</p>}
       {table.proposed && (
         <>
           <p className="muted small">Proposed in this data model; it doesn't exist in the source yet.</p>
@@ -223,6 +227,8 @@ export default function TableDetails({
           Edit master data
         </button>
       )}
+
+      {onMetaChange && <MetaSection table={table} meta={meta} onChange={onMetaChange} />}
 
       <h4>{physical ? 'Columns' : 'Attributes'}</h4>
       <table className="details__columns">
