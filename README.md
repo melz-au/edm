@@ -95,14 +95,23 @@ You can design new tables on top of a schema's ERD and save the result as a
    one moves them all. A bar above the diagram can add a tag to all of them or
    remove them all from the model; **Clear** or a click on an empty part of the
    diagram deselects them.
-5. **Leave tables out.** Right-click an existing table, or open its details
+5. **Group tables in containers.** Select several tables and choose **Group**
+   in the bar above the diagram, or pick a group (or **New group…**) in a
+   table's details panel. A group is drawn as a labelled, coloured box around
+   its tables. **Drag the box's header** to move all its tables together;
+   moving a table resizes the box. Click the header to rename the group,
+   change its colour or **Ungroup** it (the tables stay). A table is in at most
+   one group, and groups are saved with the data model. The box is the
+   rectangle around its tables, so a table that is not in the group can sit
+   inside it; drag it out of the way if that is confusing.
+6. **Leave tables out.** Right-click an existing table, or open its details
    panel, and choose **Remove from model** to leave it out of this data model,
    along with its relationships. Only the model changes: the table and its data
    are not touched. Removed tables are listed under **Removed from model** in
    the sidebar, where **Restore** puts them back with their position, star
    schema settings and drawn relationships. (A proposed entity's **Remove from
    model** deletes the proposal itself.)
-6. **Describe entities.** Each entity's details panel has a **Description and
+7. **Describe entities.** Each entity's details panel has a **Description and
    notes** section: a business name, a description, an owner, tags and
    free-form notes. The **business name** replaces the generated name
    (`order_items` → *Order Item*) in the logical and conceptual views, the
@@ -113,7 +122,7 @@ You can design new tables on top of a schema's ERD and save the result as a
    proposed entity the description is also its comment in generated DDL. A ✎
    on the diagram marks an entity with notes (hover it to read them), and the
    table search also matches descriptions, owners, tags and notes.
-7. **Browse other schemas.** Once a data model is in use (it has changes or
+8. **Browse other schemas.** Once a data model is in use (it has changes or
    is saved), the Catalog and Schema pickers only change the table list in the
    sidebar: the canvas keeps the data model. While you browse another schema,
    **+ Add** puts one of its tables into the model, next to the tables already
@@ -123,10 +132,10 @@ You can design new tables on top of a schema's ERD and save the result as a
    are unsaved changes. With no data model in use, the canvas follows the
    pickers as before. Tables can only be added from the model's own source
    (Unity Catalog or Lakebase).
-8. **Save as…** stores the model in Lakebase with a name and description:
+9. **Save as…** stores the model in Lakebase with a name and description:
    the proposed entities, drawn relationships, cardinalities, the tables left
-   out or added from other schemas, entity descriptions and notes, and where
-   every table sits on the diagram. **Save**
+   out or added from other schemas, entity descriptions and notes, groups,
+   and where every table sits on the diagram. **Save**
    stores a new version. Dragging tables or re-running the layout counts as a
    change.
 

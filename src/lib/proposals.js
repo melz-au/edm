@@ -17,6 +17,8 @@
 //              name is a proposed business name for the logical and conceptual views
 //     anchors: { [relationshipId]: { source?, target? } }   connection points
 //              a line's ends were dragged to (React Flow handle ids)
+//     groups: [{ id, name, color, members: [tableId] }]   containers drawn
+//              around tables; a table is in at most one group
 //   }
 // `star` classifies tables for star schema modelling (see star.js).
 // `references.table` is a table id from the merged model (existing or
@@ -32,7 +34,7 @@ export const IDENT = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
 const TYPE = /^[A-Za-z][A-Za-z0-9_ ]*(\([0-9, ]+\))?(\[\])?$/;
 export const LIMITS = {
   tables: 200, columns: 300, comment: 1000, type: 64, relationships: 500, phrase: 100,
-  included: 500, description: 2000, notes: 5000, owner: 200, tags: 20, tag: 40, name: 100,
+  included: 500, description: 2000, notes: 5000, owner: 200, tags: 20, tag: 40, name: 100, groups: 100,
 };
 
 // 'none' leaves an end unspecified: no marker is drawn there. 'arrow' draws a
@@ -61,7 +63,10 @@ export function cardinalityText(fromEnd, toEnd) {
 
 export const emptyProposal = () => ({
   tables: [], positions: {}, relationships: [], cardinality: {}, star: {}, excluded: [], included: [], meta: {}, anchors: {},
+  groups: [],
 });
+
+export const GROUP_COLORS = ['slate', 'blue', 'green', 'amber', 'rose', 'violet'];
 
 /** The part of the source a data model belongs to: "main.sales", "maximo" or "demo.retail". */
 export function scopeName(source, catalog, schema) {
@@ -211,7 +216,56 @@ export function validateProposal(content) {
     const clean = { source: handle(a?.source), target: handle(a?.target) };
     if (id.length <= 300 && (clean.source || clean.target)) anchors[id] = JSON.parse(JSON.stringify(clean));
   }
-  return { tables: out, positions, relationships, cardinality, star, excluded, included, meta, anchors };
+  const groupsIn = Array.isArray(content.groups) ? content.groups : [];
+  if (groupsIn.length > LIMITS.groups) throw new ProposalError(`A model can hold at most ${LIMITS.groups} groups`);
+  const seenGroups = new Set();
+  const grouped = new Set();
+  const groups = groupsIn.map((g) => {
+    const id = str(g?.id).slice(0, 50);
+    if (!id || seenGroups.has(id)) throw new ProposalError('A group has a missing or repeated id');
+    seenGroups.add(id);
+    // A table belongs to the first group that lists it.
+    const members = [...new Set((Array.isArray(g.members) ? g.members : []).map(str))]
+      .filter((m) => m && m.length <= 300 && !grouped.has(m));
+    members.forEach((m) => grouped.add(m));
+    return {
+      id,
+      name: str(g.name).slice(0, LIMITS.name) || 'Group',
+      color: GROUP_COLORS.includes(g.color) ? g.color : GROUP_COLORS[0],
+      members,
+    };
+  });
+  return { tables: out, positions, relationships, cardinality, star, excluded, included, meta, anchors, groups };
+}
+
+/** A new group of tables, taking them out of any group they were in. */
+export function addGroup(proposal, { id, name, color, members }) {
+  const taken = new Set(members);
+  const groups = (proposal.groups ?? []).map((g) => ({ ...g, members: g.members.filter((m) => !taken.has(m)) }));
+  const used = new Set(groups.map((g) => g.color));
+  const fresh = GROUP_COLORS.find((c) => !used.has(c)) ?? GROUP_COLORS[groups.length % GROUP_COLORS.length];
+  return { ...proposal, groups: [...groups, { id, name, color: color ?? fresh, members: [...taken] }] };
+}
+
+/** Renames or recolours a group. */
+export function updateGroup(proposal, id, patch) {
+  return { ...proposal, groups: (proposal.groups ?? []).map((g) => (g.id === id ? { ...g, ...patch, id: g.id, members: g.members } : g)) };
+}
+
+/** Removes a group; its tables stay on the diagram. */
+export function deleteGroup(proposal, id) {
+  return { ...proposal, groups: (proposal.groups ?? []).filter((g) => g.id !== id) };
+}
+
+/** Puts a table in a group (null: in none). */
+export function setTableGroup(proposal, tableId, groupId) {
+  return {
+    ...proposal,
+    groups: (proposal.groups ?? []).map((g) => {
+      const members = g.members.filter((m) => m !== tableId);
+      return { ...g, members: g.id === groupId ? [...members, tableId] : members };
+    }),
+  };
 }
 
 /**
@@ -504,7 +558,8 @@ export function removeEntity(proposal, scope, name, { keepReferences = false } =
   if (!keepReferences) delete star[id];
   const meta = { ...(proposal.meta ?? {}) };
   if (!keepReferences) delete meta[id];
-  return { ...proposal, tables, positions, relationships, cardinality, star, meta };
+  const groups = keepReferences ? proposal.groups : (proposal.groups ?? []).map((g) => ({ ...g, members: g.members.filter((m) => m !== id) }));
+  return { ...proposal, tables, positions, relationships, cardinality, star, meta, groups };
 }
 
 /** Adds or replaces (by its previous name) a proposed entity, renaming references to it. */
@@ -542,7 +597,8 @@ export function upsertEntity(proposal, scope, entity, previousName = null) {
     meta[newId] = meta[oldId];
     delete meta[oldId];
   }
-  return { ...proposal, tables, positions, relationships, cardinality, star, meta, anchors };
+  const groups = (proposal.groups ?? []).map((g) => (renamed ? { ...g, members: g.members.map((m) => (m === oldId ? newId : m)) } : g));
+  return { ...proposal, tables, positions, relationships, cardinality, star, meta, anchors, groups };
 }
 
 /**
@@ -633,5 +689,6 @@ export function retargetContent(content, fromScope, toScope) {
     included: (content.included ?? []).map(move),
     meta: moveKeys(content.meta),
     anchors: moveKeys(content.anchors),
+    groups: (content.groups ?? []).map((g) => ({ ...g, members: (g.members ?? []).map(move) })),
   };
 }

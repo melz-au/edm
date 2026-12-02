@@ -10,6 +10,7 @@ import {
   useReactFlow,
 } from '@xyflow/react';
 import TableNode from './components/TableNode.jsx';
+import GroupNode from './components/GroupNode.jsx';
 import TableDetails from './components/TableDetails.jsx';
 import ErdMarkers from './components/ErdMarkers.jsx';
 import CodeSetDialog from './components/CodeSetDialog.jsx';
@@ -20,6 +21,7 @@ import ModelPanel from './components/ModelPanel.jsx';
 import StarPanel from './components/StarPanel.jsx';
 import DdlDialog from './components/DdlDialog.jsx';
 import RelationshipEditor from './components/RelationshipEditor.jsx';
+import GroupEditor from './components/GroupEditor.jsx';
 import ReferenceData from './pages/ReferenceData.jsx';
 import Approvals from './pages/Approvals.jsx';
 import Writeback from './pages/Writeback.jsx';
@@ -37,6 +39,11 @@ import {
   addOtherTable,
   removeOtherTable,
   setMeta,
+  addGroup,
+  updateGroup,
+  deleteGroup,
+  setTableGroup,
+  GROUP_COLORS,
   setAnchor,
   tableScope,
   placeNodes,
@@ -52,7 +59,11 @@ import {
   validateProposal,
 } from './lib/proposals.js';
 
-const nodeTypes = { table: TableNode };
+const nodeTypes = { table: TableNode, erdGroup: GroupNode };
+// Space around a group's tables, and the height of its header.
+const GROUP_PAD = 16;
+const GROUP_HEADER = 24;
+const isGroupNode = (n) => n.type === 'erdGroup';
 
 const SOURCES = [
   { id: 'uc', label: 'Unity Catalog' },
@@ -391,7 +402,7 @@ export default function App() {
     if (savedModel || proposal.tables.length) setDirty(true);
   };
 
-  const currentPositions = () => Object.fromEntries(rf.getNodes().map((n) => [n.id, { ...n.position }]));
+  const currentPositions = () => Object.fromEntries(rf.getNodes().filter((n) => !isGroupNode(n)).map((n) => [n.id, { ...n.position }]));
   // Removed tables keep their last position, so they come back where they were.
   const removedPositions = () =>
     Object.fromEntries((proposal.excluded ?? []).filter((id) => proposal.positions?.[id]).map((id) => [id, proposal.positions[id]]));
@@ -402,6 +413,7 @@ export default function App() {
     included: proposal.included ?? [],
     meta: proposal.meta ?? {},
     anchors: proposal.anchors ?? {},
+    groups: proposal.groups ?? [],
     relationships: proposal.relationships ?? [],
     cardinality: proposal.cardinality ?? {},
     star: proposal.star ?? {},
@@ -803,6 +815,50 @@ export default function App() {
     setNotice(`Removed ${tables.length} tables from the data model.${tables.some((t) => !t.proposed && !t.included) ? ' Restore them from "Removed from model" in the sidebar.' : ''}`);
   };
 
+  // Groups: dragging a group's header moves its tables by the same amount.
+  const groupBoxes = useRef(new Map());
+  const groupDrag = useRef(null); // { id, start: {x, y}, members: Map(id -> {x, y}) }
+  const [groupEdit, setGroupEdit] = useState(null); // { id, x, y }
+  const openGroupRef = useRef(null);
+  openGroupRef.current = (id, e) => {
+    const box = canvasRef.current.getBoundingClientRect();
+    setMenu(null);
+    setGroupEdit({ id, x: Math.min(e.clientX - box.left, box.width - 300), y: Math.min(e.clientY - box.top + 12, box.height - 220) });
+  };
+  const groupSelected = () => {
+    const members = selectedIds.filter((id) => tablesById.get(id) && !tablesById.get(id).external);
+    const id = Date.now().toString(36);
+    const name = `Group ${(proposal.groups ?? []).length + 1}`;
+    editProposal(addGroup(proposal, { id, name, members }));
+    clearSelection();
+    setNotice(`Grouped ${members.length} tables as "${name}". Click its header to rename it; drag the header to move them together.`);
+  };
+  const onNodesChangeWithGroups = (changes) => {
+    const rest = [];
+    for (const c of changes) {
+      if (!c.id?.startsWith('group:')) {
+        rest.push(c);
+        continue;
+      }
+      if (c.type !== 'position' || !c.position) continue;
+      const g = (proposal.groups ?? []).find((x) => `group:${x.id}` === c.id);
+      if (!g) continue;
+      if (!groupDrag.current || groupDrag.current.id !== c.id) {
+        const members = new Map(nodes.filter((n) => g.members.includes(n.id)).map((n) => [n.id, { ...n.position }]));
+        groupDrag.current = { id: c.id, start: groupBoxes.current.get(c.id) ?? c.position, members };
+      }
+      const { start, members } = groupDrag.current;
+      const dx = c.position.x - start.x;
+      const dy = c.position.y - start.y;
+      for (const [id, p] of members) rest.push({ id, type: 'position', position: { x: p.x + dx, y: p.y + dy }, dragging: c.dragging });
+      if (c.dragging === false) groupDrag.current = null;
+    }
+    onNodesChange(rest);
+    if ((savedModel || proposal.tables.length || proposal.groups?.length) && changes.some((c) => c.type === 'position' && c.dragging === false)) {
+      setDirty(true);
+    }
+  };
+
   const [bulkTag, setBulkTag] = useState('');
   const tagSelected = () => {
     const tag = bulkTag.trim();
@@ -971,8 +1027,33 @@ export default function App() {
       };
     });
 
-    return { displayNodes, displayEdges };
-  }, [nodes, edges, activeId, selectedId, query, categoricalByTable, piiByTable, dqScores, editorFor, starByTable, proposal.meta, proposal.anchors, level, scope, editing, lineStyle]);
+    // Group containers, drawn behind their tables and sized to fit them.
+    const byId = new Map(nodes.map((n) => [n.id, n]));
+    const groupNodes = [];
+    for (const g of proposal.groups ?? []) {
+      const members = g.members.map((id) => byId.get(id)).filter(Boolean);
+      if (!members.length) continue;
+      const x0 = Math.min(...members.map((n) => n.position.x)) - GROUP_PAD;
+      const y0 = Math.min(...members.map((n) => n.position.y)) - GROUP_PAD - GROUP_HEADER;
+      const x1 = Math.max(...members.map((n) => n.position.x + (n.measured?.width ?? NODE_WIDTH))) + GROUP_PAD;
+      const y1 = Math.max(...members.map((n) => n.position.y + (n.measured?.height ?? 120))) + GROUP_PAD;
+      groupNodes.push({
+        id: `group:${g.id}`,
+        type: 'erdGroup',
+        position: { x: x0, y: y0 },
+        width: x1 - x0,
+        height: y1 - y0,
+        zIndex: -1,
+        selectable: false,
+        connectable: false,
+        dragHandle: '.erd-group__header',
+        data: { group: g, count: members.length, width: x1 - x0, height: y1 - y0, onEdit: (e) => openGroupRef.current(g.id, e) },
+      });
+    }
+    groupBoxes.current = new Map(groupNodes.map((n) => [n.id, n.position]));
+
+    return { displayNodes: [...groupNodes, ...displayNodes], displayEdges };
+  }, [nodes, edges, activeId, selectedId, query, categoricalByTable, piiByTable, dqScores, editorFor, starByTable, proposal.meta, proposal.anchors, level, scope, editing, lineStyle, proposal.groups]);
 
   const filteredTables = useMemo(
     () =>
@@ -1361,23 +1442,19 @@ export default function App() {
             nodes={displayNodes}
             edges={displayEdges}
             nodeTypes={nodeTypes}
-            onNodesChange={(changes) => {
-              onNodesChange(changes);
-              if ((savedModel || proposal.tables.length) && changes.some((c) => c.type === 'position' && c.dragging === false)) {
-                setDirty(true);
-              }
-            }}
+            onNodesChange={onNodesChangeWithGroups}
             // A plain click selects one table; Ctrl, Cmd or Shift-click adds to the selection (React Flow).
-            onNodeClick={(e, node) => setSelectedId(isModifierClick(e) ? null : node.id)}
+            onNodeClick={(e, node) => !isGroupNode(node) && setSelectedId(isModifierClick(e) ? null : node.id)}
             multiSelectionKeyCode={['Meta', 'Control', 'Shift']}
             selectionKeyCode="Shift"
-            onNodeDoubleClick={(_, node) => level !== 'conceptual' && node.data.table.proposed && !editing && editEntity(node.data.table.name)}
+            onNodeDoubleClick={(_, node) => !isGroupNode(node) && level !== 'conceptual' && node.data.table.proposed && !editing && editEntity(node.data.table.name)}
             deleteKeyCode={null}
-            onNodeMouseEnter={(_, node) => setHoveredId(node.id)}
+            onNodeMouseEnter={(_, node) => !isGroupNode(node) && setHoveredId(node.id)}
             onNodeMouseLeave={() => setHoveredId(null)}
             onPaneClick={() => {
               setMenu(null);
               setRelEdit(null);
+              setGroupEdit(null);
               if (!editing) setSelectedId(null);
             }}
             onEdgeClick={(e, edge) => {
@@ -1402,7 +1479,7 @@ export default function App() {
               setMenu({ x: e.clientX - box.left, y: e.clientY - box.top, flow: rf.screenToFlowPosition({ x: e.clientX, y: e.clientY }) });
             }}
             onNodeContextMenu={(e, node) => {
-              if (!scope || node.data.table.external) return;
+              if (!scope || isGroupNode(node) || node.data.table.external) return;
               e.preventDefault();
               const box = canvasRef.current.getBoundingClientRect();
               setMenu({ x: e.clientX - box.left, y: e.clientY - box.top, node: node.data.table });
@@ -1432,7 +1509,7 @@ export default function App() {
             <MiniMap
               pannable
               zoomable
-              nodeColor={(n) => (n.id === activeId ? '#ff3621' : n.data.table.proposed ? '#6941c6' : n.data.table.external ? '#c9d1d5' : '#1b3139')}
+              nodeColor={(n) => (isGroupNode(n) ? 'rgba(105, 65, 198, 0.08)' : n.id === activeId ? '#ff3621' : n.data.table.proposed ? '#6941c6' : n.data.table.external ? '#c9d1d5' : '#1b3139')}
               nodeStrokeWidth={0}
             />
           </ReactFlow>
@@ -1532,11 +1609,27 @@ export default function App() {
                 aria-label="Tag to add to the selected tables"
               />
               <button className="btn small" disabled={!bulkTag.trim()} onClick={tagSelected}>Add tag</button>
+              <button className="btn small" onClick={groupSelected} title="Put the selected tables in a container you can move as one">
+                Group
+              </button>
               <button className="btn small" onClick={removeSelectedFromModel} title="The source tables and their data are not changed">
                 Remove from model
               </button>
               <button className="btn small" onClick={clearSelection}>Clear</button>
             </div>
+          )}
+
+          {groupEdit && (proposal.groups ?? []).some((g) => g.id === groupEdit.id) && (
+            <GroupEditor
+              group={proposal.groups.find((g) => g.id === groupEdit.id)}
+              position={groupEdit}
+              onChange={(patch) => editProposal(updateGroup(proposal, groupEdit.id, patch))}
+              onUngroup={() => {
+                editProposal(deleteGroup(proposal, groupEdit.id));
+                setGroupEdit(null);
+              }}
+              onClose={() => setGroupEdit(null)}
+            />
           )}
 
           {selectedTable && !editing && !multi && (
@@ -1556,6 +1649,15 @@ export default function App() {
               onRemoveEntity={selectedTable.proposed ? () => removeProposed(selectedTable) : null}
               onRemoveFromModel={scope && !selectedTable.proposed && !selectedTable.external ? () => removeFromModel(selectedTable) : null}
               meta={scope ? metaOf(selectedTable) : null}
+              groups={scope && !selectedTable.external ? proposal.groups ?? [] : null}
+              onGroupChange={(groupId) => {
+                if (groupId === '__new') {
+                  const id = Date.now().toString(36);
+                  editProposal(addGroup(proposal, { id, name: `Group ${(proposal.groups ?? []).length + 1}`, members: [selectedTable.id] }));
+                } else {
+                  editProposal(setTableGroup(proposal, selectedTable.id, groupId || null));
+                }
+              }}
               onMetaChange={scope && !selectedTable.external ? (patch) => setEntityMeta(selectedTable.id, patch) : null}
               starAnnotation={scope ? star[selectedTable.id] ?? null : undefined}
               starIssues={starIssues.filter((i) => i.table === selectedTable.id)}
