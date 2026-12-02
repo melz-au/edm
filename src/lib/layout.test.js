@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CONCEPT_HEIGHT, CONCEPT_WIDTH, NODE_WIDTH, buildGraph, connectedComponents, nodeHeight, shelfPack } from './layout.js';
+import {
+  CONCEPT_HEIGHT, CONCEPT_WIDTH, NODE_WIDTH, TABLE_HANDLE_BOTTOM, TABLE_HANDLE_IN, TABLE_HANDLE_OUT, TABLE_HANDLE_TOP,
+  buildGraph, connectedComponents, nodeHeight, shelfPack, sideHandles,
+} from './layout.js';
 import { deriveView } from './modelLevels.js';
 import { demoModel } from '../../server/model.js';
 
@@ -81,4 +84,20 @@ test('an unspecified end draws no marker', () => {
   assert.equal(edge.markerStart, undefined);
   assert.equal(edge.markerEnd, 'erd-one');
   assert.equal(deriveView(model, 'physical').relationships[0].cardinality, '?:1');
+});
+
+test('lines join the facing sides of their tables', () => {
+  const rel = { from: { table: 'a', columns: ['b_id'] }, to: { table: 'b', columns: ['id'] } };
+  const box = (x, y) => ({ x, y, width: 220, height: 100 });
+  const cols = (...names) => new Set(names);
+  // Side by side: right of the child to left of the parent, on the key rows when shown.
+  assert.deepEqual(sideHandles(rel, box(0, 0), box(400, 20), cols('b_id'), cols('id')), { sourceHandle: 'b_id-out', targetHandle: 'id-in' });
+  assert.deepEqual(sideHandles(rel, box(400, 0), box(0, 0), cols('b_id'), cols('id')), { sourceHandle: 'b_id-in', targetHandle: 'id-out' });
+  assert.deepEqual(sideHandles(rel, box(0, 0), box(400, 0)), { sourceHandle: TABLE_HANDLE_OUT, targetHandle: TABLE_HANDLE_IN }, 'columns hidden');
+  // Stacked: bottom to top, or top to bottom.
+  assert.deepEqual(sideHandles(rel, box(0, 0), box(40, 300)), { sourceHandle: TABLE_HANDLE_BOTTOM, targetHandle: TABLE_HANDLE_TOP });
+  assert.deepEqual(sideHandles(rel, box(0, 300), box(40, 0)), { sourceHandle: TABLE_HANDLE_TOP, targetHandle: TABLE_HANDLE_BOTTOM });
+  // Diagonal: the larger gap decides.
+  assert.equal(sideHandles(rel, box(0, 0), box(600, 150)).sourceHandle, TABLE_HANDLE_OUT);
+  assert.equal(sideHandles(rel, box(0, 0), box(240, 400)).sourceHandle, TABLE_HANDLE_BOTTOM);
 });

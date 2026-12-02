@@ -24,6 +24,32 @@ export function visibleColumns(table, columnMode) {
   return table.columns;
 }
 
+/**
+ * The handles a relationship line uses, on the facing sides of its two
+ * tables: right/left when they sit side by side, bottom/top when one is above
+ * the other (whichever gap between them is larger). Rects are { x, y, width,
+ * height }. On the left or right side the line meets the key column's row
+ * when exactly one column is named and it is shown (`fromCols`/`toCols` are
+ * the shown column names).
+ */
+export function sideHandles(rel, a, b, fromCols = new Set(), toCols = new Set()) {
+  const gapX = Math.max(b.x - (a.x + a.width), a.x - (b.x + b.width));
+  const gapY = Math.max(b.y - (a.y + a.height), a.y - (b.y + b.height));
+  if (gapY > gapX) {
+    const down = b.y + b.height / 2 > a.y + a.height / 2;
+    return {
+      sourceHandle: down ? TABLE_HANDLE_BOTTOM : TABLE_HANDLE_TOP,
+      targetHandle: down ? TABLE_HANDLE_TOP : TABLE_HANDLE_BOTTOM,
+    };
+  }
+  const right = b.x + b.width / 2 >= a.x + a.width / 2;
+  const fromCol = rel.from.columns.length === 1 && fromCols.has(rel.from.columns[0]) ? rel.from.columns[0] : null;
+  const toCol = rel.to.columns.length === 1 && toCols.has(rel.to.columns[0]) ? rel.to.columns[0] : null;
+  // Column rows have a handle on each side: '-in' on the left, '-out' on the right.
+  const side = (col, onRight) => (col ? `${col}-${onRight ? 'out' : 'in'}` : onRight ? TABLE_HANDLE_OUT : TABLE_HANDLE_IN);
+  return { sourceHandle: side(fromCol, right), targetHandle: side(toCol, !right) };
+}
+
 export function nodeHeight(columnCount, hasMore = false) {
   return HEADER_HEIGHT + columnCount * ROW_HEIGHT + (hasMore ? MORE_HEIGHT : 0) + FOOTER_HEIGHT;
 }

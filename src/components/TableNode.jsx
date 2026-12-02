@@ -27,12 +27,14 @@ function TableNode({ data }) {
   const hidden = table.columns.length - columns.length;
   const badge = TYPE_BADGE[table.type];
 
+  // Every handle is a source: with ConnectionMode.Loose a line can start or end
+  // at any of them, so it can join whichever side of the table faces the other.
   return (
     <div className={`table-node level-${level}${table.external ? ' external' : ''}${table.proposed ? ' proposed' : ''}${star ? ` role-${star.role}` : ''}`}>
-      <Handle type="target" position={Position.Top} id={TABLE_HANDLE_TOP} className="erd-handle" />
+      <Handle type="source" position={Position.Top} id={TABLE_HANDLE_TOP} className="erd-handle" />
       <Handle type="source" position={Position.Bottom} id={TABLE_HANDLE_BOTTOM} className="erd-handle" />
       <div className="table-node__header" title={[meta?.description ?? table.comment, table.id].filter(Boolean).join('\n')}>
-        <Handle type="target" position={Position.Left} id={TABLE_HANDLE_IN} className="erd-handle" />
+        <Handle type="source" position={Position.Left} id={TABLE_HANDLE_IN} className="erd-handle" />
         <span className="table-node__name">{table.label ?? table.name}</span>
         {badge && level === 'physical' && <span className="table-node__badge">{badge}</span>}
         {star && <span className={`table-node__badge role ${star.role}`}>{ROLE_BADGES[star.role]}</span>}
@@ -75,7 +77,7 @@ function TableNode({ data }) {
           className={`table-node__row${highlightColumns?.has(c.name) ? ' highlight' : ''}`}
           title={[c.comment, level !== 'physical' && `${c.name}: ${c.type}`].filter(Boolean).join('\n') || undefined}
         >
-          <Handle type="target" position={Position.Left} id={`${c.name}-in`} className="erd-handle" />
+          <Handle type="source" position={Position.Left} id={`${c.name}-in`} className="erd-handle" />
           <span className="table-node__keys">
             {star?.sk === c.name ? (
               <span className="key sk" title="Surrogate key">SK</span>

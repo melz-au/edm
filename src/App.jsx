@@ -24,7 +24,7 @@ import Approvals from './pages/Approvals.jsx';
 import Writeback from './pages/Writeback.jsx';
 import UploadCsv from './pages/UploadCsv.jsx';
 import { api, sourceTableName } from './lib/api.js';
-import { NODE_WIDTH, buildGraph, nodeHeight } from './lib/layout.js';
+import { NODE_WIDTH, buildGraph, nodeHeight, sideHandles, visibleColumns } from './lib/layout.js';
 import { LEVELS, deriveView } from './lib/modelLevels.js';
 import { applyStarFix, checkStarSchema, roleSuggestions, starTemplate, surrogateOf } from './lib/star.js';
 import {
@@ -469,8 +469,9 @@ export default function App() {
       id,
       from: { table: from, column: handleColumn(sourceHandle) },
       to: { table: to, column: handleColumn(targetHandle) },
-      fromEnd: 'many',
-      toEnd: 'one',
+      // No cardinality until it is set in the editor that opens next.
+      fromEnd: 'none',
+      toEnd: 'none',
       phrase: null,
     };
     editProposal({ ...proposal, relationships: [...(proposal.relationships ?? []), relationship] });
@@ -765,8 +766,23 @@ export default function App() {
       cols.forEach((c) => columnsByTable.get(table).add(c));
     };
 
+    // Each line joins the facing sides of its tables, wherever they have been moved.
+    const rects = new Map(
+      nodes.map((n) => [
+        n.id,
+        {
+          ...n.position,
+          width: n.measured?.width ?? NODE_WIDTH,
+          height: n.measured?.height ?? 120,
+          cols: new Set(visibleColumns(n.data.table, n.data.columnMode).map((c) => c.name)),
+        },
+      ]),
+    );
     const displayEdges = edges.map((e) => {
       const connected = activeId && (e.source === activeId || e.target === activeId);
+      const a = rects.get(e.source);
+      const b = rects.get(e.target);
+      const handles = a && b && e.source !== e.target ? sideHandles(e.data.relationship, a, b, a.cols, b.cols) : null;
       if (connected) {
         neighbours.add(e.source);
         neighbours.add(e.target);
@@ -776,6 +792,7 @@ export default function App() {
       }
       return {
         ...e,
+        ...handles,
         className: `${e.className}${connected ? ' active' : ''}${activeId && !connected ? ' dimmed' : ''}`,
         // Text set on the line replaces the default label, hovered or not.
         label: e.data.relationship.phrase || (connected ? e.data.relationship.label : undefined),

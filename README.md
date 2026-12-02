@@ -62,8 +62,11 @@ You can design new tables on top of a schema's ERD and save the result as a
    **Remove from model** deletes it.
 3. **Draw and edit relationships.** Hover over a table to show its
    connection points, then drag from one table (its header or a column row) to
-   another. That draws a relationship, many-to-one by default, and opens its
-   editor. **Click any relationship line** to edit it:
+   another. That draws a relationship with no cardinality yet (a plain line)
+   and opens its editor to set it. Lines join whichever sides of the two tables
+   face each other (top, right, bottom or left) and follow the tables when you
+   drag them; from the left or right they meet the key column's row when it is
+   shown. **Click any relationship line** to edit it:
    - **Both ends:** each end is exactly one, zero or one, one or many, or zero
      or many, as read in sentences: "Each *asset spec* has *zero or one*
      *class structure*" and "Each *class structure* has *one or many* *asset
