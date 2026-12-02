@@ -153,7 +153,10 @@ export function deriveView(model, level = 'physical') {
     if (r.phrase) {
       rel.label = `${fromLabel} ${r.phrase} ${toLabel} (${rel.cardinality})`;
     } else if (level !== 'physical') {
-      rel.label = rel.cardinality === 'unspecified' ? `${fromLabel} – ${toLabel}` : `${fromLabel} ${rel.cardinality} ${toLabel}`;
+      // An arrow only at the from end points back towards it.
+      const arrow = rel.childEnd === 'arrow' && rel.parentEnd !== 'arrow' ? '←' : rel.childEnd === 'arrow' ? '↔' : '→';
+      const joiner = { unspecified: '–', directed: arrow }[rel.cardinality] ?? rel.cardinality;
+      rel.label = `${fromLabel} ${joiner} ${toLabel}`;
     } else {
       rel.label = r.name;
     }

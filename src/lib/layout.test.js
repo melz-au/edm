@@ -101,3 +101,17 @@ test('lines join the facing sides of their tables', () => {
   assert.equal(sideHandles(rel, box(0, 0), box(600, 150)).sourceHandle, TABLE_HANDLE_OUT);
   assert.equal(sideHandles(rel, box(0, 0), box(240, 400)).sourceHandle, TABLE_HANDLE_BOTTOM);
 });
+
+test('an arrow end draws an arrowhead', () => {
+  const model = {
+    tables: [
+      { id: 's.a', name: 'a', columns: [{ name: 'id', pk: true }] },
+      { id: 's.b', name: 'b', columns: [{ name: 'id', pk: true }] },
+    ],
+    relationships: [{ id: 'r', from: { table: 's.a', columns: [] }, to: { table: 's.b', columns: [] }, override: { fromEnd: 'none', toEnd: 'arrow' } }],
+  };
+  const [edge] = buildGraph(deriveView(model, 'physical')).edges;
+  assert.equal(edge.markerStart, undefined);
+  assert.equal(edge.markerEnd, 'erd-arrow');
+  assert.equal(deriveView(model, 'logical').relationships[0].label, 'A → B');
+});

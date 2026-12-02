@@ -66,13 +66,20 @@ You can design new tables on top of a schema's ERD and save the result as a
    and opens its editor to set it. Lines join whichever sides of the two tables
    face each other (top, right, bottom or left) and follow the tables when you
    drag them; from the left or right they meet the key column's row when it is
-   shown. **Click any relationship line** to edit it:
+   shown.
+   **Drag either end of a line** to another connection point to pin it there
+   (it stays when the tables move). A drawn relationship can also be dropped
+   on another table; one that comes from the keys stays between its tables.
+   **Reset connection points** in the line's editor lets both ends choose
+   their sides again. Pinned points are saved with the data model. **Click any relationship line** to edit it:
    - **Both ends:** each end is exactly one, zero or one, one or many, or zero
      or many, as read in sentences: "Each *asset spec* has *zero or one*
      *class structure*" and "Each *class structure* has *one or many* *asset
      spec*". The crow's foot markers follow. An end can also be
-     **unspecified**, which draws no marker there; **No cardinality** clears
-     both ends, leaving a plain line.
+     **unspecified**, which draws no marker there, or **an arrow**, a plain
+     arrowhead that shows direction without cardinality. **No cardinality**
+     clears both ends, leaving a plain line; **Arrow →** draws a plain arrow
+     from the first table to the second.
    - **Line text**, such as *is classified by*, replaces the text on the line.
      It is always shown, not only when the line is hovered or selected.
    - **Delete relationship** removes a drawn relationship. **Reset to keys**

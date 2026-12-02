@@ -36,6 +36,7 @@ import {
   addOtherTable,
   removeOtherTable,
   setMeta,
+  setAnchor,
   tableScope,
   placeNodes,
   proposedTableId,
@@ -369,6 +370,7 @@ export default function App() {
     excluded: proposal.excluded ?? [],
     included: proposal.included ?? [],
     meta: proposal.meta ?? {},
+    anchors: proposal.anchors ?? {},
     relationships: proposal.relationships ?? [],
     cardinality: proposal.cardinality ?? {},
     star: proposal.star ?? {},
@@ -456,7 +458,8 @@ export default function App() {
   };
 
   // Relationships drawn by dragging from one table (or column) to another.
-  const handleColumn = (handle) => /^(.+)-(in|out)$/.exec(handle ?? '')?.[1] ?? null;
+  // The column a row's handle belongs to; null for a table's own handles (top, bottom, left, right).
+  const handleColumn = (handle) => (handle?.startsWith('__table') ? null : /^(.+)-(in|out)$/.exec(handle ?? '')?.[1] ?? null);
   const canvasPoint = (flow) => {
     const box = canvasRef.current.getBoundingClientRect();
     const p = rf.flowToScreenPosition(flow);
@@ -485,6 +488,45 @@ export default function App() {
     setRelEdit({ id, ...canvasPoint(mid) });
   };
   const editedRel = relEdit && view?.relationships.find((r) => r.id === relEdit.id);
+
+  /**
+   * One end of a line was dragged to another connection point. That end stays
+   * there (an anchor). A drawn relationship can also move to another table; one
+   * that comes from the keys keeps its tables.
+   */
+  const reconnectRelationship = (oldEdge, conn) => {
+    const rel = oldEdge.data.relationship;
+    // Dragging an end onto the other table's side can arrive reversed in loose mode.
+    const c = conn.source === oldEdge.target && conn.target === oldEdge.source && oldEdge.source !== oldEdge.target
+      ? { source: conn.target, sourceHandle: conn.targetHandle, target: conn.source, targetHandle: conn.sourceHandle }
+      : conn;
+    const movedSource = c.source !== oldEdge.source || c.sourceHandle !== oldEdge.sourceHandle;
+    const movedTarget = c.target !== oldEdge.target || c.targetHandle !== oldEdge.targetHandle;
+    if (!movedSource && !movedTarget) return;
+    let next = proposal;
+    if (c.source !== oldEdge.source || c.target !== oldEdge.target) {
+      if (!rel.drawn) {
+        setNotice('This relationship comes from the keys, so it stays between the same tables. Drag its end to another point on the same table, or draw a new relationship.');
+        return;
+      }
+      next = {
+        ...next,
+        relationships: next.relationships.map((d) =>
+          d.id === rel.id
+            ? {
+                ...d,
+                from: c.source !== d.from.table ? { table: c.source, column: handleColumn(c.sourceHandle) } : d.from,
+                to: c.target !== d.to.table ? { table: c.target, column: handleColumn(c.targetHandle) } : d.to,
+              }
+            : d,
+        ),
+      };
+    }
+    editProposal(setAnchor(next, rel.id, {
+      ...(movedSource && { source: c.sourceHandle }),
+      ...(movedTarget && { target: c.targetHandle }),
+    }));
+  };
 
   const removeProposed = (table) => {
     const referencedBy = proposal.tables.filter(
@@ -766,6 +808,7 @@ export default function App() {
       cols.forEach((c) => columnsByTable.get(table).add(c));
     };
 
+    const anchors = proposal.anchors ?? {};
     // Each line joins the facing sides of its tables, wherever they have been moved.
     const rects = new Map(
       nodes.map((n) => [
@@ -782,7 +825,15 @@ export default function App() {
       const connected = activeId && (e.source === activeId || e.target === activeId);
       const a = rects.get(e.source);
       const b = rects.get(e.target);
-      const handles = a && b && e.source !== e.target ? sideHandles(e.data.relationship, a, b, a.cols, b.cols) : null;
+      const auto = a && b && e.source !== e.target ? sideHandles(e.data.relationship, a, b, a.cols, b.cols) : null;
+      // Ends dragged to a connection point stay there, while that point is shown.
+      const pinned = anchors[e.id];
+      const shown = (rect, h) => Boolean(rect && h && (h.startsWith('__table') || rect.cols.has(h.replace(/-(in|out)$/, ''))));
+      const handles = {
+        ...auto,
+        ...(shown(a, pinned?.source) && { sourceHandle: pinned.source }),
+        ...(shown(b, pinned?.target) && { targetHandle: pinned.target }),
+      };
       if (connected) {
         neighbours.add(e.source);
         neighbours.add(e.target);
@@ -827,7 +878,7 @@ export default function App() {
     });
 
     return { displayNodes, displayEdges };
-  }, [nodes, edges, activeId, selectedId, query, categoricalByTable, piiByTable, dqScores, editorFor, starByTable, proposal.meta]);
+  }, [nodes, edges, activeId, selectedId, query, categoricalByTable, piiByTable, dqScores, editorFor, starByTable, proposal.meta, proposal.anchors]);
 
   const filteredTables = useMemo(
     () =>
@@ -1234,6 +1285,10 @@ export default function App() {
               });
             }}
             onConnect={drawRelationship}
+            edgesReconnectable={Boolean(model && scope) && !editing}
+            onReconnect={reconnectRelationship}
+            // A wider grab area than the default, so an end can be picked up beside the table's own connection dot.
+            reconnectRadius={16}
             onPaneContextMenu={(e) => {
               if (!model || !scope) return;
               e.preventDefault();
@@ -1349,6 +1404,7 @@ export default function App() {
               toLabel={tablesById.get(editedRel.to.table)?.label ?? editedRel.to.table}
               position={relEdit}
               onChange={(ends) => editProposal(setCardinality(proposal, editedRel, ends))}
+              onResetAnchors={proposal.anchors?.[editedRel.id] ? () => editProposal(setAnchor(proposal, editedRel.id, { source: null, target: null })) : null}
               onClear={() => {
                 editProposal(clearRelationship(proposal, editedRel));
                 if (editedRel.drawn) setRelEdit(null);

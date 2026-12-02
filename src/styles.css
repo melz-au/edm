@@ -263,6 +263,7 @@ button, input, select { font: inherit; color: inherit; }
 
 /* Model levels */
 .erd-marker--hollow { fill: var(--panel); }
+.erd-marker--solid { fill: var(--edge); }
 .table-node.level-logical .table-node__type { font-family: inherit; font-style: italic; }
 .table-node.level-conceptual {
   width: 140px;
@@ -701,7 +702,7 @@ input.invalid { border-color: #f04438 !important; background: #fffbfa; }
   background: var(--panel);
 }
 .rel-editor input { flex: 1; }
-.rel-editor__actions { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
+.rel-editor__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
 .rel-editor__actions .grow { flex: 1; }
 
 /* Star schema */

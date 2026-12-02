@@ -6,6 +6,7 @@ import {
   addOtherTable,
   removeOtherTable,
   setMeta,
+  setAnchor,
   tableScope,
   excludeTable,
   includeTable,
@@ -193,6 +194,8 @@ test('cardinalityText reads both ends', () => {
   assert.equal(cardinalityText('none', 'none'), 'unspecified');
   assert.equal(cardinalityText('many', 'none'), 'N:?');
   assert.equal(cardinalityText('none', 'zero-one'), '?:1');
+  assert.equal(cardinalityText('none', 'arrow'), 'directed');
+  assert.equal(cardinalityText('arrow', 'one'), '?:1');
   assert.deepEqual(
     validateProposal({ cardinality: { r1: { fromEnd: 'none', toEnd: 'none', phrase: 'is linked to' } } }).cardinality.r1,
     { fromEnd: 'none', toEnd: 'none', phrase: 'is linked to' },
@@ -369,4 +372,19 @@ test('entity metadata is cleaned, saved, follows renames and goes with removed p
   assert.equal(removeEntity(renamed, 'maximo', 'customer_request').meta['maximo.customer_request'], undefined);
   assert.deepEqual(Object.keys(retargetContent(p, 'maximo', 'main.maximo').meta), ['main.maximo.service_request']);
   assert.throws(() => validateProposal({ meta: {}, included: Array.from({ length: 501 }, (_, i) => `x.t${i}`) }), /at most 500/);
+});
+
+test('anchors pin a line end to a connection point and follow renames', () => {
+  let p = validateProposal({ tables: [request] });
+  p = setAnchor(p, 'maximo.service_request:proposed:assetnum', { target: '__table-top' });
+  p = setAnchor(p, 'maximo.service_request:proposed:assetnum', { source: 'assetnum-in' });
+  assert.deepEqual(p.anchors['maximo.service_request:proposed:assetnum'], { source: 'assetnum-in', target: '__table-top' });
+  assert.deepEqual(validateProposal({ ...p, anchors: { ...p.anchors, bad: { source: 5 }, x: {} } }).anchors, p.anchors);
+  const renamed = upsertEntity(p, 'maximo', { ...p.tables[0], name: 'customer_request' }, 'service_request');
+  assert.deepEqual(Object.keys(renamed.anchors), ['maximo.customer_request:proposed:assetnum']);
+  assert.deepEqual(setAnchor(p, 'maximo.service_request:proposed:assetnum', { source: null, target: null }).anchors, {});
+  const drawn = { ...validateProposal({ relationships: [{ id: 'd1', from: { table: 'a.x' }, to: { table: 'a.y' }, fromEnd: 'none', toEnd: 'arrow' }] }) };
+  assert.equal(drawn.relationships[0].toEnd, 'arrow');
+  const withAnchor = setAnchor(drawn, 'd1', { source: '__table-top' });
+  assert.deepEqual(clearRelationship(withAnchor, { id: 'd1', drawn: true }).anchors, {}, 'deleting a drawn line drops its anchor');
 });

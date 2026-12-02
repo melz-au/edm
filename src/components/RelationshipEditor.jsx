@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { END_LABELS, ENDS } from '../lib/proposals.js';
 
 // How each end reads in the editor; 'none' draws no marker.
-const OPTION_LABELS = { ...END_LABELS, none: 'unspecified (no marker)' };
+const OPTION_LABELS = { ...END_LABELS, none: 'unspecified (no marker)', arrow: 'an arrow (direction only)' };
 
 /**
  * Edits one relationship's cardinality on the diagram, in crow's foot terms:
@@ -12,7 +12,7 @@ const OPTION_LABELS = { ...END_LABELS, none: 'unspecified (no marker)' };
  * Drawn relationships can be deleted; others can go back to what the keys
  * imply.
  */
-export default function RelationshipEditor({ rel, fromLabel, toLabel, position, onChange, onClear, onClose }) {
+export default function RelationshipEditor({ rel, fromLabel, toLabel, position, onChange, onClear, onResetAnchors, onClose }) {
   const [phrase, setPhrase] = useState(rel.phrase ?? '');
   useEffect(() => setPhrase(rel.phrase ?? ''), [rel.id, rel.phrase]);
 
@@ -75,10 +75,23 @@ export default function RelationshipEditor({ rel, fromLabel, toLabel, position, 
             >
               No cardinality
             </button>
+            <button
+              className="btn small"
+              disabled={current.fromEnd === 'none' && current.toEnd === 'arrow'}
+              title={`A plain arrow from ${fromLabel} to ${toLabel}, without cardinality`}
+              onClick={() => set({ fromEnd: 'none', toEnd: 'arrow' })}
+            >
+              Arrow →
+            </button>
             {rel.drawn ? (
               <button className="btn small danger" onClick={onClear}>Delete relationship</button>
             ) : (
               rel.override && <button className="btn small" onClick={onClear}>Reset to keys</button>
+            )}
+            {onResetAnchors && (
+              <button className="btn small" title="Let both ends choose the sides that face each other again" onClick={onResetAnchors}>
+                Reset connection points
+              </button>
             )}
             <span className="grow" />
             <button className="btn small primary" onClick={onClose}>Done</button>
