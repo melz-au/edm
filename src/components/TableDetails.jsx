@@ -148,6 +148,8 @@ export default function TableDetails({
   onRemoveFromModel,
   meta,
   onMetaChange,
+  groups,
+  onGroupChange,
   onShowDdl,
   starAnnotation,
   starIssues = [],
@@ -230,6 +232,18 @@ export default function TableDetails({
         </button>
       )}
 
+      {groups && (
+        <label className="details__group">
+          <span>Group</span>
+          <select value={groups.find((g) => g.members.includes(table.id))?.id ?? ''} onChange={(e) => onGroupChange(e.target.value)}>
+            <option value="">None</option>
+            {groups.map((g) => (
+              <option key={g.id} value={g.id}>{g.name}</option>
+            ))}
+            <option value="__new">New group…</option>
+          </select>
+        </label>
+      )}
       {onMetaChange && <MetaSection table={table} meta={meta} onChange={onMetaChange} />}
 
       <h4>{physical ? 'Columns' : 'Attributes'}</h4>

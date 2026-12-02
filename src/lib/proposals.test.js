@@ -2,6 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   applyProposals,
+  addGroup,
+  deleteGroup,
+  setTableGroup,
+  updateGroup,
   addIncludedTables,
   addOtherTable,
   removeOtherTable,
@@ -388,4 +392,28 @@ test('anchors pin a line end to a connection point and follow renames', () => {
   assert.equal(drawn.relationships[0].toEnd, 'arrow');
   const withAnchor = setAnchor(drawn, 'd1', { source: '__table-top' });
   assert.deepEqual(clearRelationship(withAnchor, { id: 'd1', drawn: true }).anchors, {}, 'deleting a drawn line drops its anchor');
+});
+
+test('groups hold tables, one group each, and follow renames and removals', () => {
+  let p = validateProposal({ tables: [request] });
+  p = addGroup(p, { id: 'g1', name: 'Assets', members: ['maximo.asset', 'maximo.service_request'] });
+  p = addGroup(p, { id: 'g2', name: 'Work', members: ['maximo.workorder', 'maximo.asset'] });
+  assert.deepEqual(p.groups.map((g) => [g.id, g.color, g.members]), [
+    ['g1', 'slate', ['maximo.service_request']],
+    ['g2', 'blue', ['maximo.workorder', 'maximo.asset']],
+  ], 'a table moves to its new group; each group gets an unused colour');
+  p = setTableGroup(p, 'maximo.asset', 'g1');
+  assert.deepEqual(p.groups.map((g) => g.members), [['maximo.service_request', 'maximo.asset'], ['maximo.workorder']]);
+  p = updateGroup(p, 'g1', { name: 'Asset register', color: 'green', members: [] });
+  assert.deepEqual([p.groups[0].name, p.groups[0].color, p.groups[0].members.length], ['Asset register', 'green', 2], 'members are not replaced');
+
+  const renamed = upsertEntity(p, 'maximo', { ...p.tables[0], name: 'customer_request' }, 'service_request');
+  assert.deepEqual(renamed.groups[0].members, ['maximo.customer_request', 'maximo.asset']);
+  assert.deepEqual(removeEntity(renamed, 'maximo', 'customer_request').groups[0].members, ['maximo.asset']);
+  assert.deepEqual(retargetContent(p, 'maximo', 'main.maximo').groups[1].members, ['main.maximo.workorder']);
+
+  const saved = validateProposal({ ...p, groups: [...p.groups, { id: 'g3', name: '', color: 'pink', members: ['maximo.asset', 'x.y'] }] });
+  assert.deepEqual(saved.groups[2], { id: 'g3', name: 'Group', color: 'slate', members: ['x.y'] }, 'first group listing a table keeps it');
+  assert.throws(() => validateProposal({ groups: [{ id: 'a' }, { id: 'a' }] }), /repeated id/);
+  assert.deepEqual(deleteGroup(p, 'g1').groups.map((g) => g.id), ['g2']);
 });
