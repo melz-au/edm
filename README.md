@@ -30,6 +30,8 @@ configuration.
   `customers.id`). Unity Catalog foreign keys are informational and often not
   declared, so this helps there. Inferred links are drawn dashed.
 - Tables referenced from outside the selected schema appear as dashed "REF" nodes.
+- **Lines** in the sidebar draws relationships right-angled, curved or
+  straight. The choice is remembered in your browser.
 
 ## Data models and proposed entities
 
@@ -66,13 +68,20 @@ You can design new tables on top of a schema's ERD and save the result as a
    and opens its editor to set it. Lines join whichever sides of the two tables
    face each other (top, right, bottom or left) and follow the tables when you
    drag them; from the left or right they meet the key column's row when it is
-   shown. **Click any relationship line** to edit it:
+   shown.
+   **Drag either end of a line** to another connection point to pin it there
+   (it stays when the tables move). A drawn relationship can also be dropped
+   on another table; one that comes from the keys stays between its tables.
+   **Reset connection points** in the line's editor lets both ends choose
+   their sides again. Pinned points are saved with the data model. **Click any relationship line** to edit it:
    - **Both ends:** each end is exactly one, zero or one, one or many, or zero
      or many, as read in sentences: "Each *asset spec* has *zero or one*
      *class structure*" and "Each *class structure* has *one or many* *asset
      spec*". The crow's foot markers follow. An end can also be
-     **unspecified**, which draws no marker there; **No cardinality** clears
-     both ends, leaving a plain line.
+     **unspecified**, which draws no marker there, or **an arrow**, a plain
+     arrowhead that shows direction without cardinality. **No cardinality**
+     clears both ends, leaving a plain line; **Arrow →** draws a plain arrow
+     from the first table to the second.
    - **Line text**, such as *is classified by*, replaces the text on the line.
      It is always shown, not only when the line is hovered or selected.
    - **Delete relationship** removes a drawn relationship. **Reset to keys**
@@ -81,20 +90,30 @@ You can design new tables on top of a schema's ERD and save the result as a
    Drawn relationships and edited cardinalities are drawn in purple. They are
    part of the data model, saved with it, and never change the source schema.
    Generated DDL lists drawn relationships as comments, not as keys.
-4. **Leave tables out.** Right-click an existing table, or open its details
+4. **Select several tables** with Ctrl, Cmd or Shift-click (on the diagram
+   or in the table list), or hold Shift and drag a box around them. Dragging
+   one moves them all. A bar above the diagram can add a tag to all of them or
+   remove them all from the model; **Clear** or a click on an empty part of the
+   diagram deselects them.
+5. **Leave tables out.** Right-click an existing table, or open its details
    panel, and choose **Remove from model** to leave it out of this data model,
    along with its relationships. Only the model changes: the table and its data
    are not touched. Removed tables are listed under **Removed from model** in
    the sidebar, where **Restore** puts them back with their position, star
    schema settings and drawn relationships. (A proposed entity's **Remove from
    model** deletes the proposal itself.)
-5. **Describe entities.** Each entity's details panel has a **Description and
-   notes** section: a description, an owner, tags and free-form notes. They
+6. **Describe entities.** Each entity's details panel has a **Description and
+   notes** section: a business name, a description, an owner, tags and
+   free-form notes. The **business name** replaces the generated name
+   (`order_items` → *Order Item*) in the logical and conceptual views, the
+   table list and relationship labels; in the conceptual view you can also
+   double-click an entity's name to propose one. Clear it to go back to the
+   generated name. The physical view keeps the table names. They
    are saved with the data model and never written to the source. For a
    proposed entity the description is also its comment in generated DDL. A ✎
    on the diagram marks an entity with notes (hover it to read them), and the
    table search also matches descriptions, owners, tags and notes.
-6. **Browse other schemas.** Once a data model is in use (it has changes or
+7. **Browse other schemas.** Once a data model is in use (it has changes or
    is saved), the Catalog and Schema pickers only change the table list in the
    sidebar: the canvas keeps the data model. While you browse another schema,
    **+ Add** puts one of its tables into the model, next to the tables already
@@ -104,7 +123,7 @@ You can design new tables on top of a schema's ERD and save the result as a
    are unsaved changes. With no data model in use, the canvas follows the
    pickers as before. Tables can only be added from the model's own source
    (Unity Catalog or Lakebase).
-7. **Save as…** stores the model in Lakebase with a name and description:
+8. **Save as…** stores the model in Lakebase with a name and description:
    the proposed entities, drawn relationships, cardinalities, the tables left
    out or added from other schemas, entity descriptions and notes, and where
    every table sits on the diagram. **Save**

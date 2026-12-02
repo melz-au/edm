@@ -263,6 +263,7 @@ button, input, select { font: inherit; color: inherit; }
 
 /* Model levels */
 .erd-marker--hollow { fill: var(--panel); }
+.erd-marker--solid { fill: var(--edge); }
 .table-node.level-logical .table-node__type { font-family: inherit; font-style: italic; }
 .table-node.level-conceptual {
   width: 140px;
@@ -701,7 +702,7 @@ input.invalid { border-color: #f04438 !important; background: #fffbfa; }
   background: var(--panel);
 }
 .rel-editor input { flex: 1; }
-.rel-editor__actions { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
+.rel-editor__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
 .rel-editor__actions .grow { flex: 1; }
 
 /* Star schema */
@@ -785,3 +786,16 @@ input.invalid { border-color: #f04438 !important; background: #fffbfa; }
 .meta-section__row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .meta-section__row .field input { min-width: 0; }
 .table-node__meta { margin-left: 4px; font-size: 11px; opacity: 0.85; cursor: help; }
+
+/* Several tables selected */
+.bulk-bar {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 6;
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; max-width: calc(100% - 24px);
+  background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px;
+  box-shadow: 0 4px 16px rgba(16, 24, 40, 0.12); font-size: 13px;
+}
+.bulk-bar input { border: 1px solid var(--border); border-radius: 6px; padding: 3px 8px; font-size: 12px; width: 110px; }
+.table-node__rename {
+  flex: 1; min-width: 0; font: inherit; font-weight: 600; color: var(--text); background: var(--panel);
+  border: 1px solid var(--accent); border-radius: 4px; padding: 1px 4px;
+}

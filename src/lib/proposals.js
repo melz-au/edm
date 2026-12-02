@@ -13,7 +13,10 @@
 //     star: { [tableId]: { role, scd, surrogate, business, grain, identity } },
 //     excluded: [tableId],   source tables of this schema left out of the model
 //     included: [tableId],   source tables from other schemas added to it
-//     meta: { [tableId]: { description, owner, tags: [], notes } }
+//     meta: { [tableId]: { name, description, owner, tags: [], notes } },
+//              name is a proposed business name for the logical and conceptual views
+//     anchors: { [relationshipId]: { source?, target? } }   connection points
+//              a line's ends were dragged to (React Flow handle ids)
 //   }
 // `star` classifies tables for star schema modelling (see star.js).
 // `references.table` is a table id from the merged model (existing or
@@ -29,21 +32,27 @@ export const IDENT = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
 const TYPE = /^[A-Za-z][A-Za-z0-9_ ]*(\([0-9, ]+\))?(\[\])?$/;
 export const LIMITS = {
   tables: 200, columns: 300, comment: 1000, type: 64, relationships: 500, phrase: 100,
-  included: 500, description: 2000, notes: 5000, owner: 200, tags: 20, tag: 40,
+  included: 500, description: 2000, notes: 5000, owner: 200, tags: 20, tag: 40, name: 100,
 };
 
-// 'none' leaves an end unspecified: no crow's foot marker is drawn there.
-export const ENDS = ['one', 'zero-one', 'one-many', 'many', 'none'];
+// 'none' leaves an end unspecified: no marker is drawn there. 'arrow' draws a
+// plain arrowhead instead of a cardinality, for a line that only shows direction.
+export const ENDS = ['one', 'zero-one', 'one-many', 'many', 'none', 'arrow'];
 export const END_LABELS = {
   one: 'exactly one', 'zero-one': 'zero or one', 'one-many': 'one or many', many: 'zero or many', none: 'unspecified',
+  arrow: 'arrow',
 };
 const isMany = (end) => end === 'many' || end === 'one-many';
+const noCardinality = (end) => end === 'none' || end === 'arrow';
 
-/** "N:1", "1:1", "1:N" or "M:N" for a from end and a to end; "?" for an unspecified end. */
+/**
+ * "N:1", "1:1", "1:N" or "M:N" for a from end and a to end; "?" for an end
+ * without a cardinality; "directed" or "unspecified" when neither end has one.
+ */
 export function cardinalityText(fromEnd, toEnd) {
-  if (fromEnd === 'none' && toEnd === 'none') return 'unspecified';
-  if (fromEnd === 'none' || toEnd === 'none') {
-    const side = (end) => (end === 'none' ? '?' : isMany(end) ? 'N' : '1');
+  if (noCardinality(fromEnd) && noCardinality(toEnd)) return fromEnd === 'arrow' || toEnd === 'arrow' ? 'directed' : 'unspecified';
+  if (noCardinality(fromEnd) || noCardinality(toEnd)) {
+    const side = (end) => (noCardinality(end) ? '?' : isMany(end) ? 'N' : '1');
     return `${side(fromEnd)}:${side(toEnd)}`;
   }
   if (isMany(fromEnd)) return isMany(toEnd) ? 'M:N' : 'N:1';
@@ -51,7 +60,7 @@ export function cardinalityText(fromEnd, toEnd) {
 }
 
 export const emptyProposal = () => ({
-  tables: [], positions: {}, relationships: [], cardinality: {}, star: {}, excluded: [], included: [], meta: {},
+  tables: [], positions: {}, relationships: [], cardinality: {}, star: {}, excluded: [], included: [], meta: {}, anchors: {},
 });
 
 /** The part of the source a data model belongs to: "main.sales", "maximo" or "demo.retail". */
@@ -196,7 +205,26 @@ export function validateProposal(content) {
       if (clean) meta[id] = clean;
     }
   }
-  return { tables: out, positions, relationships, cardinality, star, excluded, included, meta };
+  const anchors = {};
+  for (const [id, a] of Object.entries(content.anchors ?? {}).slice(0, 2000)) {
+    const handle = (v) => (typeof v === 'string' && v && v.length <= 100 ? v : undefined);
+    const clean = { source: handle(a?.source), target: handle(a?.target) };
+    if (id.length <= 300 && (clean.source || clean.target)) anchors[id] = JSON.parse(JSON.stringify(clean));
+  }
+  return { tables: out, positions, relationships, cardinality, star, excluded, included, meta, anchors };
+}
+
+/**
+ * Pins one or both ends of a relationship line to a connection point (a React
+ * Flow handle id); `null` lets that end choose its side again.
+ */
+export function setAnchor(proposal, relId, ends) {
+  const next = { ...(proposal.anchors?.[relId] ?? {}), ...ends };
+  for (const k of ['source', 'target']) if (!next[k]) delete next[k];
+  const anchors = { ...(proposal.anchors ?? {}) };
+  if (next.source || next.target) anchors[relId] = next;
+  else delete anchors[relId];
+  return { ...proposal, anchors };
 }
 
 /** An entity's model metadata, trimmed to the limits; null when it says nothing. */
@@ -206,12 +234,13 @@ export function cleanMeta(m) {
     .map((t) => str(t).slice(0, LIMITS.tag))
     .filter(Boolean))].slice(0, LIMITS.tags);
   const out = {
+    name: str(m.name).slice(0, LIMITS.name) || null,
     description: str(m.description).slice(0, LIMITS.description) || null,
     owner: str(m.owner).slice(0, LIMITS.owner) || null,
     tags,
     notes: str(m.notes).slice(0, LIMITS.notes) || null,
   };
-  return out.description || out.owner || out.tags.length || out.notes ? out : null;
+  return out.name || out.description || out.owner || out.tags.length || out.notes ? out : null;
 }
 
 /**
@@ -428,7 +457,9 @@ export function setCardinality(proposal, rel, { fromEnd, toEnd, phrase = null })
 
 /** Removes a drawn relationship, or an override so the keys decide again. */
 export function clearRelationship(proposal, rel) {
-  if (rel.drawn) return { ...proposal, relationships: proposal.relationships.filter((d) => d.id !== rel.id) };
+  if (rel.drawn) {
+    return { ...setAnchor(proposal, rel.id, { source: null, target: null }), relationships: proposal.relationships.filter((d) => d.id !== rel.id) };
+  }
   const cardinality = { ...proposal.cardinality };
   delete cardinality[rel.id];
   return { ...proposal, cardinality };
@@ -498,12 +529,9 @@ export function upsertEntity(proposal, scope, entity, previousName = null) {
   // Drawn relationships and overrides on its own foreign keys follow the rename.
   const moveEnd = (e) => (renamed && e.table === oldId ? { ...e, table: newId } : e);
   const relationships = (proposal.relationships ?? []).map((d) => ({ ...d, from: moveEnd(d.from), to: moveEnd(d.to) }));
-  const cardinality = Object.fromEntries(
-    Object.entries(proposal.cardinality ?? {}).map(([relId, e]) => [
-      renamed && relId.startsWith(`${oldId}:proposed:`) ? `${newId}${relId.slice(oldId.length)}` : relId,
-      e,
-    ]),
-  );
+  const moveRelId = (relId) => (renamed && relId.startsWith(`${oldId}:proposed:`) ? `${newId}${relId.slice(oldId.length)}` : relId);
+  const cardinality = Object.fromEntries(Object.entries(proposal.cardinality ?? {}).map(([relId, e]) => [moveRelId(relId), e]));
+  const anchors = Object.fromEntries(Object.entries(proposal.anchors ?? {}).map(([relId, a]) => [moveRelId(relId), a]));
   const star = { ...(proposal.star ?? {}) };
   if (renamed && star[oldId]) {
     star[newId] = star[oldId];
@@ -514,7 +542,7 @@ export function upsertEntity(proposal, scope, entity, previousName = null) {
     meta[newId] = meta[oldId];
     delete meta[oldId];
   }
-  return { ...proposal, tables, positions, relationships, cardinality, star, meta };
+  return { ...proposal, tables, positions, relationships, cardinality, star, meta, anchors };
 }
 
 /**
@@ -604,5 +632,6 @@ export function retargetContent(content, fromScope, toScope) {
     excluded: (content.excluded ?? []).map(move),
     included: (content.included ?? []).map(move),
     meta: moveKeys(content.meta),
+    anchors: moveKeys(content.anchors),
   };
 }

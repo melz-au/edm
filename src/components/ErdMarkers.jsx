@@ -4,6 +4,7 @@
 //   erd-zero-one  zero or one          ─○┼
 //   erd-many      zero or many         ─○<
 //   erd-one-many  one or many          ─┼<
+//   erd-arrow     direction only       ─▶
 // orient="auto-start-reverse" lets the same shape work at either end of a path.
 const MARKERS = {
   'erd-one': <path d="M0 10 H24 M16 3 V17 M20 3 V17" className="erd-marker" />,
@@ -14,6 +15,12 @@ const MARKERS = {
     </>
   ),
   'erd-one-many': <path d="M0 10 H24 M16 10 L24 2 M16 10 L24 18 M11 3 V17" className="erd-marker" />,
+  'erd-arrow': (
+    <>
+      <path d="M0 10 H24" className="erd-marker" />
+      <path d="M12 4 L24 10 L12 16 Z" className="erd-marker erd-marker--solid" />
+    </>
+  ),
   'erd-many': (
     <>
       <path d="M0 10 H24 M16 10 L24 2 M16 10 L24 18" className="erd-marker" />

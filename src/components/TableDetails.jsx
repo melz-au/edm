@@ -1,5 +1,5 @@
 const CARDINALITY_TEXT = {
-  'N:1': 'many-to-one', '1:1': 'one-to-one', '1:N': 'one-to-many', 'M:N': 'many-to-many', unspecified: 'cardinality not specified',
+  'N:1': 'many-to-one', '1:1': 'one-to-one', '1:N': 'one-to-many', 'M:N': 'many-to-many', unspecified: 'cardinality not specified', directed: 'directed (arrow)',
 };
 
 import { useState } from 'react';

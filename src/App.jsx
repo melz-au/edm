@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Background,
+  ConnectionLineType,
   ConnectionMode,
   Controls,
   MiniMap,
@@ -36,6 +37,7 @@ import {
   addOtherTable,
   removeOtherTable,
   setMeta,
+  setAnchor,
   tableScope,
   placeNodes,
   proposedTableId,
@@ -67,6 +69,12 @@ const PAGES = [
 ];
 
 // Matches a table's names and, when given, what the data model says about it.
+const LINE_STYLES = [
+  { id: 'smoothstep', label: 'Right-angled' },
+  { id: 'default', label: 'Curved' },
+  { id: 'straight', label: 'Straight' },
+];
+
 const matchesQuery = (table, query, meta = null) =>
   [table.name, table.label, meta?.description, meta?.owner, meta?.notes, ...(meta?.tags ?? [])]
     .some((v) => v && v.toLowerCase().includes(query));
@@ -95,6 +103,22 @@ export default function App() {
   const [browse, setBrowse] = useState(null); // { key, model, error }
   const [infer, setInfer] = useState(false);
   const [columnMode, setColumnMode] = useState('all');
+  // How relationship lines are drawn: React Flow edge types. Remembered in this browser only.
+  const [lineStyle, setLineStyle] = useState(() => {
+    try {
+      return LINE_STYLES.some((s) => s.id === localStorage.getItem('erd.lineStyle')) ? localStorage.getItem('erd.lineStyle') : 'smoothstep';
+    } catch {
+      return 'smoothstep';
+    }
+  });
+  const chooseLineStyle = (id) => {
+    setLineStyle(id);
+    try {
+      localStorage.setItem('erd.lineStyle', id);
+    } catch {
+      // Storage may be unavailable (private window); the choice still applies now.
+    }
+  };
   const [level, setLevel] = useState('physical');
   const [model, setModel] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -333,7 +357,12 @@ export default function App() {
     () => applyProposals(withOthers.model, { source, scope, proposal }),
     [withOthers, source, scope, proposal],
   );
-  const view = useMemo(() => deriveView(merged.model, level), [merged, level]);
+  // Business names proposed in the data model, for the logical and conceptual views.
+  const names = useMemo(
+    () => new Map(Object.entries(proposal.meta ?? {}).filter(([, m]) => m.name).map(([id, m]) => [id, m.name])),
+    [proposal.meta],
+  );
+  const view = useMemo(() => deriveView(merged.model, level, { names }), [merged, level, names]);
 
   const layout = useCallback(() => {
     if (!view) {
@@ -348,7 +377,10 @@ export default function App() {
     });
     const known = nextPositions.current;
     nextPositions.current = null;
-    setNodes(known ? placeNodes(graph.nodes, known.positions) : graph.nodes);
+    // Tables stay selected when the diagram is laid out again.
+    const selected = new Set(rf.getNodes().filter((n) => n.selected).map((n) => n.id));
+    const placed = known ? placeNodes(graph.nodes, known.positions) : graph.nodes;
+    setNodes(selected.size ? placed.map((n) => (selected.has(n.id) ? { ...n, selected: true } : n)) : placed);
     setEdges(graph.edges);
     if (!known?.keepViewport) requestAnimationFrame(() => rf.fitView({ padding: 0.06, duration: 300 }));
   }, [view, columnMode, rf, setNodes]);
@@ -369,6 +401,7 @@ export default function App() {
     excluded: proposal.excluded ?? [],
     included: proposal.included ?? [],
     meta: proposal.meta ?? {},
+    anchors: proposal.anchors ?? {},
     relationships: proposal.relationships ?? [],
     cardinality: proposal.cardinality ?? {},
     star: proposal.star ?? {},
@@ -456,7 +489,8 @@ export default function App() {
   };
 
   // Relationships drawn by dragging from one table (or column) to another.
-  const handleColumn = (handle) => /^(.+)-(in|out)$/.exec(handle ?? '')?.[1] ?? null;
+  // The column a row's handle belongs to; null for a table's own handles (top, bottom, left, right).
+  const handleColumn = (handle) => (handle?.startsWith('__table') ? null : /^(.+)-(in|out)$/.exec(handle ?? '')?.[1] ?? null);
   const canvasPoint = (flow) => {
     const box = canvasRef.current.getBoundingClientRect();
     const p = rf.flowToScreenPosition(flow);
@@ -485,6 +519,45 @@ export default function App() {
     setRelEdit({ id, ...canvasPoint(mid) });
   };
   const editedRel = relEdit && view?.relationships.find((r) => r.id === relEdit.id);
+
+  /**
+   * One end of a line was dragged to another connection point. That end stays
+   * there (an anchor). A drawn relationship can also move to another table; one
+   * that comes from the keys keeps its tables.
+   */
+  const reconnectRelationship = (oldEdge, conn) => {
+    const rel = oldEdge.data.relationship;
+    // Dragging an end onto the other table's side can arrive reversed in loose mode.
+    const c = conn.source === oldEdge.target && conn.target === oldEdge.source && oldEdge.source !== oldEdge.target
+      ? { source: conn.target, sourceHandle: conn.targetHandle, target: conn.source, targetHandle: conn.sourceHandle }
+      : conn;
+    const movedSource = c.source !== oldEdge.source || c.sourceHandle !== oldEdge.sourceHandle;
+    const movedTarget = c.target !== oldEdge.target || c.targetHandle !== oldEdge.targetHandle;
+    if (!movedSource && !movedTarget) return;
+    let next = proposal;
+    if (c.source !== oldEdge.source || c.target !== oldEdge.target) {
+      if (!rel.drawn) {
+        setNotice('This relationship comes from the keys, so it stays between the same tables. Drag its end to another point on the same table, or draw a new relationship.');
+        return;
+      }
+      next = {
+        ...next,
+        relationships: next.relationships.map((d) =>
+          d.id === rel.id
+            ? {
+                ...d,
+                from: c.source !== d.from.table ? { table: c.source, column: handleColumn(c.sourceHandle) } : d.from,
+                to: c.target !== d.to.table ? { table: c.target, column: handleColumn(c.targetHandle) } : d.to,
+              }
+            : d,
+        ),
+      };
+    }
+    editProposal(setAnchor(next, rel.id, {
+      ...(movedSource && { source: c.sourceHandle }),
+      ...(movedTarget && { target: c.targetHandle }),
+    }));
+  };
 
   const removeProposed = (table) => {
     const referencedBy = proposal.tables.filter(
@@ -533,6 +606,9 @@ export default function App() {
   };
 
   const setEntityMeta = (id, patch) => editProposal(setMeta(proposal, scope, id, patch));
+  // Lets a node rename itself without its data changing on every edit (an empty name goes back to the generated one).
+  const renameRef = useRef(null);
+  renameRef.current = (id, name) => setEntityMeta(id, { name });
   // What the model says about an entity; a proposed entity's description is its comment.
   const metaOf = (table) => {
     const m = proposal.meta?.[table.id] ?? null;
@@ -687,6 +763,61 @@ export default function App() {
     [rf],
   );
 
+  // Several tables can be selected (React Flow keeps `selected` on each node).
+  // The details panel follows `selectedId`, the one table chosen last; choosing
+  // a table on its own makes it the only selected one.
+  const selectedIds = useMemo(() => nodes.filter((n) => n.selected).map((n) => n.id), [nodes]);
+  const multi = selectedIds.length > 1;
+  useEffect(() => {
+    if (!selectedId) return;
+    setNodes((ns) =>
+      ns.some((n) => n.id === selectedId && n.selected) ? ns : ns.map((n) => (n.selected !== (n.id === selectedId) ? { ...n, selected: n.id === selectedId } : n)),
+    );
+  }, [selectedId, setNodes]);
+  const toggleSelected = (id) => {
+    setSelectedId(null);
+    setNodes((ns) => ns.map((n) => (n.id === id ? { ...n, selected: !n.selected } : n)));
+  };
+  const clearSelection = () => {
+    setSelectedId(null);
+    setNodes((ns) => ns.map((n) => (n.selected ? { ...n, selected: false } : n)));
+  };
+  const isModifierClick = (e) => e.metaKey || e.ctrlKey || e.shiftKey;
+
+  // Takes the selected tables out of the data model: proposals are deleted,
+  // tables from other schemas dropped and this schema's tables left out.
+  const removeSelectedFromModel = () => {
+    const tables = selectedIds.map((id) => tablesById.get(id)).filter((t) => t && !t.external);
+    const proposed = tables.filter((t) => t.proposed);
+    const also = proposed.length ? ` ${proposed.length} proposed entit${proposed.length === 1 ? 'y' : 'ies'} will be deleted.` : '';
+    if (!window.confirm(`Remove ${tables.length} tables from the data model? The source tables and their data are not changed.${also}`)) return;
+    const positions = currentPositions();
+    let next = proposal;
+    for (const t of tables) {
+      if (t.proposed) next = removeEntity(next, scope, t.name);
+      else if (t.included) next = removeOtherTable(next, t.id);
+      else next = excludeTable({ ...next, positions: { ...next.positions, [t.id]: positions[t.id] } }, t.id);
+    }
+    clearSelection();
+    editProposal(next);
+    setNotice(`Removed ${tables.length} tables from the data model.${tables.some((t) => !t.proposed && !t.included) ? ' Restore them from "Removed from model" in the sidebar.' : ''}`);
+  };
+
+  const [bulkTag, setBulkTag] = useState('');
+  const tagSelected = () => {
+    const tag = bulkTag.trim();
+    if (!tag) return;
+    let next = proposal;
+    for (const id of selectedIds) {
+      const t = tablesById.get(id);
+      if (!t || t.external) continue;
+      next = setMeta(next, scope, id, { tags: [...(next.meta?.[id]?.tags ?? []), tag] });
+    }
+    editProposal(next);
+    setBulkTag('');
+    setNotice(`Tagged ${selectedIds.length} tables "${tag}".`);
+  };
+
   const categoricalByTable = useMemo(
     () =>
       new Map(
@@ -766,6 +897,7 @@ export default function App() {
       cols.forEach((c) => columnsByTable.get(table).add(c));
     };
 
+    const anchors = proposal.anchors ?? {};
     // Each line joins the facing sides of its tables, wherever they have been moved.
     const rects = new Map(
       nodes.map((n) => [
@@ -782,7 +914,15 @@ export default function App() {
       const connected = activeId && (e.source === activeId || e.target === activeId);
       const a = rects.get(e.source);
       const b = rects.get(e.target);
-      const handles = a && b && e.source !== e.target ? sideHandles(e.data.relationship, a, b, a.cols, b.cols) : null;
+      const auto = a && b && e.source !== e.target ? sideHandles(e.data.relationship, a, b, a.cols, b.cols) : null;
+      // Ends dragged to a connection point stay there, while that point is shown.
+      const pinned = anchors[e.id];
+      const shown = (rect, h) => Boolean(rect && h && (h.startsWith('__table') || rect.cols.has(h.replace(/-(in|out)$/, ''))));
+      const handles = {
+        ...auto,
+        ...(shown(a, pinned?.source) && { sourceHandle: pinned.source }),
+        ...(shown(b, pinned?.target) && { targetHandle: pinned.target }),
+      };
       if (connected) {
         neighbours.add(e.source);
         neighbours.add(e.target);
@@ -797,6 +937,7 @@ export default function App() {
         // Text set on the line replaces the default label, hovered or not.
         label: e.data.relationship.phrase || (connected ? e.data.relationship.label : undefined),
         zIndex: connected ? 10 : 0,
+        type: lineStyle,
       };
     });
 
@@ -809,7 +950,7 @@ export default function App() {
       if (query && matches) classes.push('match');
       return {
         ...n,
-        selected: n.id === selectedId,
+        selected: Boolean(n.selected),
         className: classes.join(' '),
         data: {
           ...n.data,
@@ -820,6 +961,10 @@ export default function App() {
           editor: n.id === editorFor?.id ? editorFor.props : undefined,
           star: starByTable.get(n.id),
           meta: metaOf(n.data.table),
+          // Conceptual view: double-click an entity's name to propose a business name.
+          onRename: level === 'conceptual' && scope && !n.data.table.external && !editing
+            ? (name) => renameRef.current(n.id, name)
+            : undefined,
         },
         // The node being edited sits above its neighbours while it is larger.
         ...(n.id === editorFor?.id ? { zIndex: 1000, className: 'editing' } : {}),
@@ -827,7 +972,7 @@ export default function App() {
     });
 
     return { displayNodes, displayEdges };
-  }, [nodes, edges, activeId, selectedId, query, categoricalByTable, piiByTable, dqScores, editorFor, starByTable, proposal.meta]);
+  }, [nodes, edges, activeId, selectedId, query, categoricalByTable, piiByTable, dqScores, editorFor, starByTable, proposal.meta, proposal.anchors, level, scope, editing, lineStyle]);
 
   const filteredTables = useMemo(
     () =>
@@ -840,10 +985,10 @@ export default function App() {
   // Tables of the schema being browsed.
   const browseTables = useMemo(
     () =>
-      (browse?.model ? deriveView(browse.model, level).tables : [])
+      (browse?.model ? deriveView(browse.model, level, { names }).tables : [])
         .filter((t) => !t.external && (!query || matchesQuery(t, query)))
         .sort((a, b) => a.label.localeCompare(b.label)),
-    [browse, level, query],
+    [browse, level, query, names],
   );
 
   const selectedTable = selectedId ? tablesById.get(selectedId) : null;
@@ -1002,6 +1147,14 @@ export default function App() {
               <option value="keys">Keys only</option>
               <option value="none">{physical ? 'Table names only' : 'Entity names only'}</option>
             </select>
+            <label className="label">Lines</label>
+            <div className="segmented">
+              {LINE_STYLES.map((s) => (
+                <button key={s.id} className={lineStyle === s.id ? 'active' : ''} onClick={() => chooseLineStyle(s.id)}>
+                  {s.label}
+                </button>
+              ))}
+            </div>
           </section>
 
           {model && source !== 'demo' && (
@@ -1181,8 +1334,9 @@ export default function App() {
                 {filteredTables.map((t) => (
                   <li key={t.id}>
                     <button
-                      className={t.id === selectedId ? 'active' : ''}
-                      onClick={() => focusTable(t.id)}
+                      className={t.id === selectedId || selectedIds.includes(t.id) ? 'active' : ''}
+                      onClick={(e) => (isModifierClick(e) ? toggleSelected(t.id) : focusTable(t.id))}
+                      title="Ctrl, Cmd or Shift-click to select several"
                       onMouseEnter={() => setHoveredId(t.id)}
                       onMouseLeave={() => setHoveredId(null)}
                     >
@@ -1213,8 +1367,11 @@ export default function App() {
                 setDirty(true);
               }
             }}
-            onNodeClick={(_, node) => setSelectedId(node.id)}
-            onNodeDoubleClick={(_, node) => node.data.table.proposed && !editing && editEntity(node.data.table.name)}
+            // A plain click selects one table; Ctrl, Cmd or Shift-click adds to the selection (React Flow).
+            onNodeClick={(e, node) => setSelectedId(isModifierClick(e) ? null : node.id)}
+            multiSelectionKeyCode={['Meta', 'Control', 'Shift']}
+            selectionKeyCode="Shift"
+            onNodeDoubleClick={(_, node) => level !== 'conceptual' && node.data.table.proposed && !editing && editEntity(node.data.table.name)}
             deleteKeyCode={null}
             onNodeMouseEnter={(_, node) => setHoveredId(node.id)}
             onNodeMouseLeave={() => setHoveredId(null)}
@@ -1234,6 +1391,10 @@ export default function App() {
               });
             }}
             onConnect={drawRelationship}
+            edgesReconnectable={Boolean(model && scope) && !editing}
+            onReconnect={reconnectRelationship}
+            // A wider grab area than the default, so an end can be picked up beside the table's own connection dot.
+            reconnectRadius={16}
             onPaneContextMenu={(e) => {
               if (!model || !scope) return;
               e.preventDefault();
@@ -1250,6 +1411,7 @@ export default function App() {
             nodesConnectable={Boolean(model && scope) && !editing}
             connectionMode={ConnectionMode.Loose}
             connectionLineStyle={{ stroke: '#6941c6', strokeWidth: 2, strokeDasharray: '5 4' }}
+            connectionLineType={{ default: ConnectionLineType.Bezier, straight: ConnectionLineType.Straight }[lineStyle] ?? ConnectionLineType.SmoothStep}
             edgesFocusable={false}
             minZoom={0.05}
             maxZoom={2}
@@ -1349,6 +1511,7 @@ export default function App() {
               toLabel={tablesById.get(editedRel.to.table)?.label ?? editedRel.to.table}
               position={relEdit}
               onChange={(ends) => editProposal(setCardinality(proposal, editedRel, ends))}
+              onResetAnchors={proposal.anchors?.[editedRel.id] ? () => editProposal(setAnchor(proposal, editedRel.id, { source: null, target: null })) : null}
               onClear={() => {
                 editProposal(clearRelationship(proposal, editedRel));
                 if (editedRel.drawn) setRelEdit(null);
@@ -1357,7 +1520,26 @@ export default function App() {
             />
           )}
 
-          {selectedTable && !editing && (
+          {multi && model && scope && !editing && (
+            <div className="bulk-bar" onClick={(e) => e.stopPropagation()}>
+              <strong>{selectedIds.length} tables selected</strong>
+              <span className="muted small">Drag one to move them together.</span>
+              <input
+                value={bulkTag}
+                placeholder="Tag…"
+                onChange={(e) => setBulkTag(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && tagSelected()}
+                aria-label="Tag to add to the selected tables"
+              />
+              <button className="btn small" disabled={!bulkTag.trim()} onClick={tagSelected}>Add tag</button>
+              <button className="btn small" onClick={removeSelectedFromModel} title="The source tables and their data are not changed">
+                Remove from model
+              </button>
+              <button className="btn small" onClick={clearSelection}>Clear</button>
+            </div>
+          )}
+
+          {selectedTable && !editing && !multi && (
             <TableDetails
               table={selectedTable}
               level={level}

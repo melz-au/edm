@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
+import { entityName } from '../lib/modelLevels.js';
 
 const asText = (meta) => ({
+  name: meta?.name ?? '',
   description: meta?.description ?? '',
   owner: meta?.owner ?? '',
   tags: (meta?.tags ?? []).join(', '),
@@ -25,6 +27,14 @@ export default function MetaSection({ table, meta, onChange }) {
   return (
     <div className="meta-section">
       <h4>Description and notes</h4>
+      <label className="field">
+        <span>Business name</span>
+        <input
+          placeholder={entityName(table.name)}
+          title="Shown in the logical and conceptual views in place of the generated name"
+          {...field('name')}
+        />
+      </label>
       <label className="field">
         <span>Description</span>
         <textarea
