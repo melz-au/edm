@@ -349,7 +349,10 @@ export default function App() {
     });
     const known = nextPositions.current;
     nextPositions.current = null;
-    setNodes(known ? placeNodes(graph.nodes, known.positions) : graph.nodes);
+    // Tables stay selected when the diagram is laid out again.
+    const selected = new Set(rf.getNodes().filter((n) => n.selected).map((n) => n.id));
+    const placed = known ? placeNodes(graph.nodes, known.positions) : graph.nodes;
+    setNodes(selected.size ? placed.map((n) => (selected.has(n.id) ? { ...n, selected: true } : n)) : placed);
     setEdges(graph.edges);
     if (!known?.keepViewport) requestAnimationFrame(() => rf.fitView({ padding: 0.06, duration: 300 }));
   }, [view, columnMode, rf, setNodes]);
@@ -729,6 +732,61 @@ export default function App() {
     [rf],
   );
 
+  // Several tables can be selected (React Flow keeps `selected` on each node).
+  // The details panel follows `selectedId`, the one table chosen last; choosing
+  // a table on its own makes it the only selected one.
+  const selectedIds = useMemo(() => nodes.filter((n) => n.selected).map((n) => n.id), [nodes]);
+  const multi = selectedIds.length > 1;
+  useEffect(() => {
+    if (!selectedId) return;
+    setNodes((ns) =>
+      ns.some((n) => n.id === selectedId && n.selected) ? ns : ns.map((n) => (n.selected !== (n.id === selectedId) ? { ...n, selected: n.id === selectedId } : n)),
+    );
+  }, [selectedId, setNodes]);
+  const toggleSelected = (id) => {
+    setSelectedId(null);
+    setNodes((ns) => ns.map((n) => (n.id === id ? { ...n, selected: !n.selected } : n)));
+  };
+  const clearSelection = () => {
+    setSelectedId(null);
+    setNodes((ns) => ns.map((n) => (n.selected ? { ...n, selected: false } : n)));
+  };
+  const isModifierClick = (e) => e.metaKey || e.ctrlKey || e.shiftKey;
+
+  // Takes the selected tables out of the data model: proposals are deleted,
+  // tables from other schemas dropped and this schema's tables left out.
+  const removeSelectedFromModel = () => {
+    const tables = selectedIds.map((id) => tablesById.get(id)).filter((t) => t && !t.external);
+    const proposed = tables.filter((t) => t.proposed);
+    const also = proposed.length ? ` ${proposed.length} proposed entit${proposed.length === 1 ? 'y' : 'ies'} will be deleted.` : '';
+    if (!window.confirm(`Remove ${tables.length} tables from the data model? The source tables and their data are not changed.${also}`)) return;
+    const positions = currentPositions();
+    let next = proposal;
+    for (const t of tables) {
+      if (t.proposed) next = removeEntity(next, scope, t.name);
+      else if (t.included) next = removeOtherTable(next, t.id);
+      else next = excludeTable({ ...next, positions: { ...next.positions, [t.id]: positions[t.id] } }, t.id);
+    }
+    clearSelection();
+    editProposal(next);
+    setNotice(`Removed ${tables.length} tables from the data model.${tables.some((t) => !t.proposed && !t.included) ? ' Restore them from "Removed from model" in the sidebar.' : ''}`);
+  };
+
+  const [bulkTag, setBulkTag] = useState('');
+  const tagSelected = () => {
+    const tag = bulkTag.trim();
+    if (!tag) return;
+    let next = proposal;
+    for (const id of selectedIds) {
+      const t = tablesById.get(id);
+      if (!t || t.external) continue;
+      next = setMeta(next, scope, id, { tags: [...(next.meta?.[id]?.tags ?? []), tag] });
+    }
+    editProposal(next);
+    setBulkTag('');
+    setNotice(`Tagged ${selectedIds.length} tables "${tag}".`);
+  };
+
   const categoricalByTable = useMemo(
     () =>
       new Map(
@@ -860,7 +918,7 @@ export default function App() {
       if (query && matches) classes.push('match');
       return {
         ...n,
-        selected: n.id === selectedId,
+        selected: Boolean(n.selected),
         className: classes.join(' '),
         data: {
           ...n.data,
@@ -1232,8 +1290,9 @@ export default function App() {
                 {filteredTables.map((t) => (
                   <li key={t.id}>
                     <button
-                      className={t.id === selectedId ? 'active' : ''}
-                      onClick={() => focusTable(t.id)}
+                      className={t.id === selectedId || selectedIds.includes(t.id) ? 'active' : ''}
+                      onClick={(e) => (isModifierClick(e) ? toggleSelected(t.id) : focusTable(t.id))}
+                      title="Ctrl, Cmd or Shift-click to select several"
                       onMouseEnter={() => setHoveredId(t.id)}
                       onMouseLeave={() => setHoveredId(null)}
                     >
@@ -1264,7 +1323,10 @@ export default function App() {
                 setDirty(true);
               }
             }}
-            onNodeClick={(_, node) => setSelectedId(node.id)}
+            // A plain click selects one table; Ctrl, Cmd or Shift-click adds to the selection (React Flow).
+            onNodeClick={(e, node) => setSelectedId(isModifierClick(e) ? null : node.id)}
+            multiSelectionKeyCode={['Meta', 'Control', 'Shift']}
+            selectionKeyCode="Shift"
             onNodeDoubleClick={(_, node) => node.data.table.proposed && !editing && editEntity(node.data.table.name)}
             deleteKeyCode={null}
             onNodeMouseEnter={(_, node) => setHoveredId(node.id)}
@@ -1413,7 +1475,26 @@ export default function App() {
             />
           )}
 
-          {selectedTable && !editing && (
+          {multi && model && scope && !editing && (
+            <div className="bulk-bar" onClick={(e) => e.stopPropagation()}>
+              <strong>{selectedIds.length} tables selected</strong>
+              <span className="muted small">Drag one to move them together.</span>
+              <input
+                value={bulkTag}
+                placeholder="Tag…"
+                onChange={(e) => setBulkTag(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && tagSelected()}
+                aria-label="Tag to add to the selected tables"
+              />
+              <button className="btn small" disabled={!bulkTag.trim()} onClick={tagSelected}>Add tag</button>
+              <button className="btn small" onClick={removeSelectedFromModel} title="The source tables and their data are not changed">
+                Remove from model
+              </button>
+              <button className="btn small" onClick={clearSelection}>Clear</button>
+            </div>
+          )}
+
+          {selectedTable && !editing && !multi && (
             <TableDetails
               table={selectedTable}
               level={level}

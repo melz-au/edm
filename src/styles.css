@@ -786,3 +786,12 @@ input.invalid { border-color: #f04438 !important; background: #fffbfa; }
 .meta-section__row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .meta-section__row .field input { min-width: 0; }
 .table-node__meta { margin-left: 4px; font-size: 11px; opacity: 0.85; cursor: help; }
+
+/* Several tables selected */
+.bulk-bar {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 6;
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; max-width: calc(100% - 24px);
+  background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px;
+  box-shadow: 0 4px 16px rgba(16, 24, 40, 0.12); font-size: 13px;
+}
+.bulk-bar input { border: 1px solid var(--border); border-radius: 6px; padding: 3px 8px; font-size: 12px; width: 110px; }

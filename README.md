@@ -88,20 +88,25 @@ You can design new tables on top of a schema's ERD and save the result as a
    Drawn relationships and edited cardinalities are drawn in purple. They are
    part of the data model, saved with it, and never change the source schema.
    Generated DDL lists drawn relationships as comments, not as keys.
-4. **Leave tables out.** Right-click an existing table, or open its details
+4. **Select several tables** with Ctrl, Cmd or Shift-click (on the diagram
+   or in the table list), or hold Shift and drag a box around them. Dragging
+   one moves them all. A bar above the diagram can add a tag to all of them or
+   remove them all from the model; **Clear** or a click on an empty part of the
+   diagram deselects them.
+5. **Leave tables out.** Right-click an existing table, or open its details
    panel, and choose **Remove from model** to leave it out of this data model,
    along with its relationships. Only the model changes: the table and its data
    are not touched. Removed tables are listed under **Removed from model** in
    the sidebar, where **Restore** puts them back with their position, star
    schema settings and drawn relationships. (A proposed entity's **Remove from
    model** deletes the proposal itself.)
-5. **Describe entities.** Each entity's details panel has a **Description and
+6. **Describe entities.** Each entity's details panel has a **Description and
    notes** section: a description, an owner, tags and free-form notes. They
    are saved with the data model and never written to the source. For a
    proposed entity the description is also its comment in generated DDL. A ✎
    on the diagram marks an entity with notes (hover it to read them), and the
    table search also matches descriptions, owners, tags and notes.
-6. **Browse other schemas.** Once a data model is in use (it has changes or
+7. **Browse other schemas.** Once a data model is in use (it has changes or
    is saved), the Catalog and Schema pickers only change the table list in the
    sidebar: the canvas keeps the data model. While you browse another schema,
    **+ Add** puts one of its tables into the model, next to the tables already
@@ -111,7 +116,7 @@ You can design new tables on top of a schema's ERD and save the result as a
    are unsaved changes. With no data model in use, the canvas follows the
    pickers as before. Tables can only be added from the model's own source
    (Unity Catalog or Lakebase).
-7. **Save as…** stores the model in Lakebase with a name and description:
+8. **Save as…** stores the model in Lakebase with a name and description:
    the proposed entities, drawn relationships, cardinalities, the tables left
    out or added from other schemas, entity descriptions and notes, and where
    every table sits on the diagram. **Save**
