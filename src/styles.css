@@ -764,3 +764,24 @@ input.invalid { border-color: #f04438 !important; background: #fffbfa; }
 .removed-tables p { margin: 6px 0; }
 .removed-tables ul { list-style: none; margin: 0 0 4px; padding: 0; max-height: 160px; overflow-y: auto; }
 .removed-tables li { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
+
+/* Browsing another schema while the canvas keeps the data model */
+.browse-bar { background: var(--accent-soft); border-radius: 6px; padding: 6px 8px; margin-bottom: 8px; line-height: 1.4; }
+.browse-bar .link { margin-top: 2px; text-align: left; }
+.tables li.browse-row { display: flex; align-items: center; gap: 4px; }
+.tables li.browse-row > button:first-child { flex: 1; width: auto; min-width: 0; }
+.tables li.browse-row > button.btn {
+  flex: none; width: auto; padding: 3px 8px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--panel); font-size: 12px;
+}
+.tables li.browse-row > button.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* Entity description and notes */
+.meta-section .field { margin: 6px 0; }
+.meta-section textarea {
+  border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font: inherit; font-size: 13px;
+  color: var(--text); resize: vertical;
+}
+.meta-section__row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.meta-section__row .field input { min-width: 0; }
+.table-node__meta { margin-left: 4px; font-size: 11px; opacity: 0.85; cursor: help; }

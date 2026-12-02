@@ -10,7 +10,10 @@
 //     relationships: [{ id, from: { table, column }, to: { table, column },
 //                       fromEnd, toEnd, phrase }],      drawn on the diagram
 //     cardinality: { [relationshipId]: { fromEnd, toEnd, phrase } },
-//     star: { [tableId]: { role, scd, surrogate, business, grain, identity } }
+//     star: { [tableId]: { role, scd, surrogate, business, grain, identity } },
+//     excluded: [tableId],   source tables of this schema left out of the model
+//     included: [tableId],   source tables from other schemas added to it
+//     meta: { [tableId]: { description, owner, tags: [], notes } }
 //   }
 // `star` classifies tables for star schema modelling (see star.js).
 // `references.table` is a table id from the merged model (existing or
@@ -24,7 +27,10 @@
 
 export const IDENT = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
 const TYPE = /^[A-Za-z][A-Za-z0-9_ ]*(\([0-9, ]+\))?(\[\])?$/;
-export const LIMITS = { tables: 200, columns: 300, comment: 1000, type: 64, relationships: 500, phrase: 100 };
+export const LIMITS = {
+  tables: 200, columns: 300, comment: 1000, type: 64, relationships: 500, phrase: 100,
+  included: 500, description: 2000, notes: 5000, owner: 200, tags: 20, tag: 40,
+};
 
 export const ENDS = ['one', 'zero-one', 'one-many', 'many'];
 export const END_LABELS = { one: 'exactly one', 'zero-one': 'zero or one', 'one-many': 'one or many', many: 'zero or many' };
@@ -36,7 +42,9 @@ export function cardinalityText(fromEnd, toEnd) {
   return isMany(toEnd) ? '1:N' : '1:1';
 }
 
-export const emptyProposal = () => ({ tables: [], positions: {}, relationships: [], cardinality: {}, star: {}, excluded: [] });
+export const emptyProposal = () => ({
+  tables: [], positions: {}, relationships: [], cardinality: {}, star: {}, excluded: [], included: [], meta: {},
+});
 
 /** The part of the source a data model belongs to: "main.sales", "maximo" or "demo.retail". */
 export function scopeName(source, catalog, schema) {
@@ -171,7 +179,100 @@ export function validateProposal(content) {
   // Source tables left out of this model. Only the model changes: the table and its data stay.
   const excluded = [...new Set((Array.isArray(content.excluded) ? content.excluded : []).map(str).filter((id) => id && id.length <= 300))]
     .slice(0, 2000);
-  return { tables: out, positions, relationships, cardinality, star, excluded };
+  const included = [...new Set((Array.isArray(content.included) ? content.included : []).map(str).filter((id) => id && id.length <= 300))];
+  if (included.length > LIMITS.included) throw new ProposalError(`A model can hold at most ${LIMITS.included} tables from other schemas`);
+  const meta = {};
+  for (const [id, m] of Object.entries(content.meta ?? {}).slice(0, 2000)) {
+    if (id.length <= 300) {
+      const clean = cleanMeta(m);
+      if (clean) meta[id] = clean;
+    }
+  }
+  return { tables: out, positions, relationships, cardinality, star, excluded, included, meta };
+}
+
+/** An entity's model metadata, trimmed to the limits; null when it says nothing. */
+export function cleanMeta(m) {
+  if (!m || typeof m !== 'object') return null;
+  const tags = [...new Set((Array.isArray(m.tags) ? m.tags : String(m.tags ?? '').split(','))
+    .map((t) => str(t).slice(0, LIMITS.tag))
+    .filter(Boolean))].slice(0, LIMITS.tags);
+  const out = {
+    description: str(m.description).slice(0, LIMITS.description) || null,
+    owner: str(m.owner).slice(0, LIMITS.owner) || null,
+    tags,
+    notes: str(m.notes).slice(0, LIMITS.notes) || null,
+  };
+  return out.description || out.owner || out.tags.length || out.notes ? out : null;
+}
+
+/**
+ * Sets an entity's model metadata. A proposed entity's description is its
+ * comment, which also goes into its DDL.
+ */
+export function setMeta(proposal, scope, id, patch) {
+  const proposed = proposal.tables.find((t) => proposedTableId(scope, t.name) === id);
+  const next = cleanMeta({ ...(proposal.meta?.[id] ?? {}), ...patch, ...(proposed && { description: null }) });
+  const meta = { ...(proposal.meta ?? {}) };
+  if (next) meta[id] = next;
+  else delete meta[id];
+  const tables = proposed && 'description' in patch
+    ? proposal.tables.map((t) => (t === proposed ? { ...t, comment: str(patch.description).slice(0, LIMITS.comment) || null } : t))
+    : proposal.tables;
+  return { ...proposal, tables, meta };
+}
+
+/** The schema part of a table id: "main.sales" for "main.sales.orders", "maximo" for "maximo.asset". */
+export const tableScope = (id) => id.slice(0, id.lastIndexOf('.'));
+
+/** Adds a table from another schema to the model, or takes it out again. */
+export function addOtherTable(proposal, id) {
+  const included = proposal.included ?? [];
+  return included.includes(id) ? proposal : { ...proposal, included: [...included, id] };
+}
+
+export function removeOtherTable(proposal, id) {
+  return { ...proposal, included: (proposal.included ?? []).filter((x) => x !== id) };
+}
+
+/**
+ * Adds the model's tables from other schemas to the loaded schema's ERD.
+ * `others` maps a scope to that schema's loaded ERD. An included table takes
+ * the place of the external stub drawn for it, and brings the relationships
+ * between it and any table already shown. Returns { model, missing } where
+ * missing lists included ids whose schema is loaded but has no such table.
+ */
+export function addIncludedTables(model, included = [], others = new Map()) {
+  if (!model || !included.length) return { model, missing: [] };
+  const ids = new Set(included);
+  const found = [];
+  const missing = [];
+  const rels = [];
+  for (const id of included) {
+    const other = others.get(tableScope(id));
+    if (!other) continue;
+    const t = other.tables.find((x) => x.id === id && !x.external);
+    if (!t) {
+      missing.push(id);
+      continue;
+    }
+    found.push({ ...t, included: true, home: tableScope(id) });
+    rels.push(...other.relationships.filter((r) => r.from.table === id || r.to.table === id));
+  }
+  if (!found.length) return { model, missing };
+  const foundIds = new Set(found.map((t) => t.id));
+  const tables = [...model.tables.filter((t) => !foundIds.has(t.id)), ...found];
+  const present = new Set(tables.map((t) => t.id));
+  const seen = new Set(model.relationships.map((r) => r.id));
+  const relationships = [...model.relationships];
+  for (const r of rels) {
+    if (seen.has(r.id) || !present.has(r.from.table) || !present.has(r.to.table)) continue;
+    // Only between tables that are really on the diagram, not other schemas' stubs.
+    if (!ids.has(r.from.table) && !ids.has(r.to.table)) continue;
+    seen.add(r.id);
+    relationships.push(r);
+  }
+  return { model: { ...model, tables, relationships }, missing };
 }
 
 /**
@@ -362,7 +463,9 @@ export function removeEntity(proposal, scope, name, { keepReferences = false } =
   );
   const star = { ...(proposal.star ?? {}) };
   if (!keepReferences) delete star[id];
-  return { ...proposal, tables, positions, relationships, cardinality, star };
+  const meta = { ...(proposal.meta ?? {}) };
+  if (!keepReferences) delete meta[id];
+  return { ...proposal, tables, positions, relationships, cardinality, star, meta };
 }
 
 /** Adds or replaces (by its previous name) a proposed entity, renaming references to it. */
@@ -398,7 +501,12 @@ export function upsertEntity(proposal, scope, entity, previousName = null) {
     star[newId] = star[oldId];
     delete star[oldId];
   }
-  return { ...proposal, tables, positions, relationships, cardinality, star };
+  const meta = { ...(proposal.meta ?? {}) };
+  if (renamed && meta[oldId]) {
+    meta[newId] = meta[oldId];
+    delete meta[oldId];
+  }
+  return { ...proposal, tables, positions, relationships, cardinality, star, meta };
 }
 
 /**
@@ -486,5 +594,7 @@ export function retargetContent(content, fromScope, toScope) {
     cardinality: moveKeys(content.cardinality),
     star: moveKeys(content.star),
     excluded: (content.excluded ?? []).map(move),
+    included: (content.included ?? []).map(move),
+    meta: moveKeys(content.meta),
   };
 }

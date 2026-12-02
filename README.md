@@ -83,9 +83,26 @@ You can design new tables on top of a schema's ERD and save the result as a
    the sidebar, where **Restore** puts them back with their position, star
    schema settings and drawn relationships. (A proposed entity's **Remove from
    model** deletes the proposal itself.)
-5. **Save as…** stores the model in Lakebase with a name and description:
+5. **Describe entities.** Each entity's details panel has a **Description and
+   notes** section: a description, an owner, tags and free-form notes. They
+   are saved with the data model and never written to the source. For a
+   proposed entity the description is also its comment in generated DDL. A ✎
+   on the diagram marks an entity with notes (hover it to read them), and the
+   table search also matches descriptions, owners, tags and notes.
+6. **Browse other schemas.** Once a data model is in use (it has changes or
+   is saved), the Catalog and Schema pickers only change the table list in the
+   sidebar: the canvas keeps the data model. While you browse another schema,
+   **+ Add** puts one of its tables into the model, next to the tables already
+   there and with the relationships between them. The table is shown with its
+   schema name. **Remove from model** takes it out again. **Show … on the
+   canvas** draws the schema you are browsing instead, asking first if there
+   are unsaved changes. With no data model in use, the canvas follows the
+   pickers as before. Tables can only be added from the model's own source
+   (Unity Catalog or Lakebase).
+7. **Save as…** stores the model in Lakebase with a name and description:
    the proposed entities, drawn relationships, cardinalities, the tables left
-   out, and where every table sits on the diagram. **Save**
+   out or added from other schemas, entity descriptions and notes, and where
+   every table sits on the diagram. **Save**
    stores a new version. Dragging tables or re-running the layout counts as a
    change.
 

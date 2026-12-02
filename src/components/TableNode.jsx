@@ -22,7 +22,7 @@ const TYPE_BADGE = {
 function TableNode({ data }) {
   // A proposed entity being edited is its own form.
   if (data.editor) return <EntityEditor {...data.editor} />;
-  const { table, columnMode, level, highlightColumns, categorical, pii, dq, star } = data;
+  const { table, columnMode, level, highlightColumns, categorical, pii, dq, star, meta } = data;
   const columns = visibleColumns(table, columnMode);
   const hidden = table.columns.length - columns.length;
   const badge = TYPE_BADGE[table.type];
@@ -31,7 +31,7 @@ function TableNode({ data }) {
     <div className={`table-node level-${level}${table.external ? ' external' : ''}${table.proposed ? ' proposed' : ''}${star ? ` role-${star.role}` : ''}`}>
       <Handle type="target" position={Position.Top} id={TABLE_HANDLE_TOP} className="erd-handle" />
       <Handle type="source" position={Position.Bottom} id={TABLE_HANDLE_BOTTOM} className="erd-handle" />
-      <div className="table-node__header" title={[table.comment, table.id].filter(Boolean).join('\n')}>
+      <div className="table-node__header" title={[meta?.description ?? table.comment, table.id].filter(Boolean).join('\n')}>
         <Handle type="target" position={Position.Left} id={TABLE_HANDLE_IN} className="erd-handle" />
         <span className="table-node__name">{table.label ?? table.name}</span>
         {badge && level === 'physical' && <span className="table-node__badge">{badge}</span>}
@@ -45,7 +45,20 @@ function TableNode({ data }) {
             {star.errors || star.warnings}
           </span>
         )}
-        {table.external && <span className="table-node__schema">{table.schema}</span>}
+        {(table.external || table.included) && <span className="table-node__schema">{table.schema}</span>}
+        {meta && (meta.notes || meta.owner || meta.tags?.length || (meta.description && !table.proposed)) && (
+          <span
+            className="table-node__meta"
+            title={[
+              meta.description,
+              meta.owner && `Owner: ${meta.owner}`,
+              meta.tags?.length && `Tags: ${meta.tags.join(', ')}`,
+              meta.notes && `Notes: ${meta.notes}`,
+            ].filter(Boolean).join('\n')}
+          >
+            ✎
+          </span>
+        )}
         {dq && (
           <span
             className={`table-node__dq ${dq.score >= 0.98 ? 'ok' : dq.score >= 0.9 ? 'warn' : 'bad'}`}

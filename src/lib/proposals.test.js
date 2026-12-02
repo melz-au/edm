@@ -2,6 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   applyProposals,
+  addIncludedTables,
+  addOtherTable,
+  removeOtherTable,
+  setMeta,
+  tableScope,
   excludeTable,
   includeTable,
   retargetContent,
@@ -298,4 +303,63 @@ test('excluded source tables leave the model, with their links, and come back as
 
   const onlyExcluded = applyProposals(model, { source: 'lakebase', scope: 'maximo', proposal: { ...validateProposal({}), excluded: ['maximo.workorder'] } });
   assert.deepEqual(onlyExcluded.removed.map((t) => t.name), ['workorder'], 'works with no proposed entities');
+});
+
+test('tables from other schemas join the diagram with their relationships', () => {
+  assert.equal(tableScope('main.sales.orders'), 'main.sales');
+  assert.equal(tableScope('maximo.asset'), 'maximo');
+  const home = {
+    tables: [
+      { id: 'maximo.asset', name: 'asset', columns: [{ name: 'assetnum', pk: true }, { name: 'siteid' }] },
+      { id: 'ref.site', name: 'site', external: true, columns: [{ name: 'siteid', pk: true }] },
+    ],
+    relationships: [{ id: 'maximo.asset:fk_site', from: { table: 'maximo.asset', columns: ['siteid'] }, to: { table: 'ref.site', columns: ['siteid'] } }],
+  };
+  const ref = {
+    tables: [
+      { id: 'ref.site', name: 'site', schema: 'ref', columns: [{ name: 'siteid', pk: true }, { name: 'region_id' }] },
+      { id: 'ref.region', name: 'region', schema: 'ref', columns: [{ name: 'region_id', pk: true }] },
+      { id: 'ref.country', name: 'country', schema: 'ref', columns: [{ name: 'code', pk: true }] },
+    ],
+    relationships: [
+      { id: 'ref.site:fk_region', from: { table: 'ref.site', columns: ['region_id'] }, to: { table: 'ref.region', columns: ['region_id'] } },
+      { id: 'ref.region:fk_country', from: { table: 'ref.region', columns: ['x'] }, to: { table: 'ref.country', columns: ['code'] } },
+    ],
+  };
+  let p = addOtherTable(addOtherTable(validateProposal({}), 'ref.site'), 'ref.region');
+  assert.deepEqual(addOtherTable(p, 'ref.site').included, ['ref.site', 'ref.region']);
+  const { model, missing } = addIncludedTables(home, [...p.included, 'ref.gone'], new Map([['ref', ref]]));
+  assert.deepEqual(missing, ['ref.gone']);
+  assert.deepEqual(model.tables.map((t) => t.id), ['maximo.asset', 'ref.site', 'ref.region'], 'the stub is replaced by the real table');
+  assert.equal(model.tables[1].included, true);
+  assert.equal(model.tables[1].columns.length, 2);
+  assert.deepEqual(model.relationships.map((r) => r.id), ['maximo.asset:fk_site', 'ref.site:fk_region'], 'not to tables left out');
+  assert.equal(addIncludedTables(home, p.included, new Map()).model, home, 'schema not loaded yet: unchanged');
+
+  p = removeOtherTable(p, 'ref.site');
+  assert.deepEqual(p.included, ['ref.region']);
+  assert.deepEqual(validateProposal({ included: ['ref.region', 'ref.region', ''] }).included, ['ref.region']);
+});
+
+test('entity metadata is cleaned, saved, follows renames and goes with removed proposals', () => {
+  let p = validateProposal({ tables: [request] });
+  p = setMeta(p, 'maximo', 'maximo.asset', { description: '  Physical assets ', owner: 'Asset team', tags: 'gold, master,gold,', notes: 'From Maximo' });
+  assert.deepEqual(p.meta['maximo.asset'], { description: 'Physical assets', owner: 'Asset team', tags: ['gold', 'master'], notes: 'From Maximo' });
+  p = setMeta(p, 'maximo', 'maximo.asset', { notes: '' });
+  assert.equal(p.meta['maximo.asset'].notes, null);
+  p = setMeta(p, 'maximo', 'maximo.asset', { description: '', owner: '', tags: [] });
+  assert.equal(p.meta['maximo.asset'], undefined, 'nothing left: removed');
+
+  // A proposed entity's description is its comment (and so its DDL comment).
+  p = setMeta(p, 'maximo', 'maximo.service_request', { description: 'Raised by customers', notes: 'Agreed in workshop 2' });
+  assert.equal(p.tables[0].comment, 'Raised by customers');
+  assert.deepEqual(p.meta['maximo.service_request'], { description: null, owner: null, tags: [], notes: 'Agreed in workshop 2' });
+  assert.deepEqual(validateProposal(p).meta, p.meta);
+
+  const renamed = upsertEntity(p, 'maximo', { ...p.tables[0], name: 'customer_request' }, 'service_request');
+  assert.equal(renamed.meta['maximo.customer_request'].notes, 'Agreed in workshop 2');
+  assert.equal(renamed.meta['maximo.service_request'], undefined);
+  assert.equal(removeEntity(renamed, 'maximo', 'customer_request').meta['maximo.customer_request'], undefined);
+  assert.deepEqual(Object.keys(retargetContent(p, 'maximo', 'main.maximo').meta), ['main.maximo.service_request']);
+  assert.throws(() => validateProposal({ meta: {}, included: Array.from({ length: 501 }, (_, i) => `x.t${i}`) }), /at most 500/);
 });
