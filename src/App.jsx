@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Background,
+  ConnectionLineType,
   ConnectionMode,
   Controls,
   MiniMap,
@@ -68,6 +69,12 @@ const PAGES = [
 ];
 
 // Matches a table's names and, when given, what the data model says about it.
+const LINE_STYLES = [
+  { id: 'smoothstep', label: 'Right-angled' },
+  { id: 'default', label: 'Curved' },
+  { id: 'straight', label: 'Straight' },
+];
+
 const matchesQuery = (table, query, meta = null) =>
   [table.name, table.label, meta?.description, meta?.owner, meta?.notes, ...(meta?.tags ?? [])]
     .some((v) => v && v.toLowerCase().includes(query));
@@ -96,6 +103,22 @@ export default function App() {
   const [browse, setBrowse] = useState(null); // { key, model, error }
   const [infer, setInfer] = useState(false);
   const [columnMode, setColumnMode] = useState('all');
+  // How relationship lines are drawn: React Flow edge types. Remembered in this browser only.
+  const [lineStyle, setLineStyle] = useState(() => {
+    try {
+      return LINE_STYLES.some((s) => s.id === localStorage.getItem('erd.lineStyle')) ? localStorage.getItem('erd.lineStyle') : 'smoothstep';
+    } catch {
+      return 'smoothstep';
+    }
+  });
+  const chooseLineStyle = (id) => {
+    setLineStyle(id);
+    try {
+      localStorage.setItem('erd.lineStyle', id);
+    } catch {
+      // Storage may be unavailable (private window); the choice still applies now.
+    }
+  };
   const [level, setLevel] = useState('physical');
   const [model, setModel] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -914,6 +937,7 @@ export default function App() {
         // Text set on the line replaces the default label, hovered or not.
         label: e.data.relationship.phrase || (connected ? e.data.relationship.label : undefined),
         zIndex: connected ? 10 : 0,
+        type: lineStyle,
       };
     });
 
@@ -948,7 +972,7 @@ export default function App() {
     });
 
     return { displayNodes, displayEdges };
-  }, [nodes, edges, activeId, selectedId, query, categoricalByTable, piiByTable, dqScores, editorFor, starByTable, proposal.meta, proposal.anchors, level, scope, editing]);
+  }, [nodes, edges, activeId, selectedId, query, categoricalByTable, piiByTable, dqScores, editorFor, starByTable, proposal.meta, proposal.anchors, level, scope, editing, lineStyle]);
 
   const filteredTables = useMemo(
     () =>
@@ -1123,6 +1147,14 @@ export default function App() {
               <option value="keys">Keys only</option>
               <option value="none">{physical ? 'Table names only' : 'Entity names only'}</option>
             </select>
+            <label className="label">Lines</label>
+            <div className="segmented">
+              {LINE_STYLES.map((s) => (
+                <button key={s.id} className={lineStyle === s.id ? 'active' : ''} onClick={() => chooseLineStyle(s.id)}>
+                  {s.label}
+                </button>
+              ))}
+            </div>
           </section>
 
           {model && source !== 'demo' && (
@@ -1379,6 +1411,7 @@ export default function App() {
             nodesConnectable={Boolean(model && scope) && !editing}
             connectionMode={ConnectionMode.Loose}
             connectionLineStyle={{ stroke: '#6941c6', strokeWidth: 2, strokeDasharray: '5 4' }}
+            connectionLineType={{ default: ConnectionLineType.Bezier, straight: ConnectionLineType.Straight }[lineStyle] ?? ConnectionLineType.SmoothStep}
             edgesFocusable={false}
             minZoom={0.05}
             maxZoom={2}

@@ -30,6 +30,8 @@ configuration.
   `customers.id`). Unity Catalog foreign keys are informational and often not
   declared, so this helps there. Inferred links are drawn dashed.
 - Tables referenced from outside the selected schema appear as dashed "REF" nodes.
+- **Lines** in the sidebar draws relationships right-angled, curved or
+  straight. The choice is remembered in your browser.
 
 ## Data models and proposed entities
 
