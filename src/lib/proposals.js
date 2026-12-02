@@ -36,7 +36,7 @@ export function cardinalityText(fromEnd, toEnd) {
   return isMany(toEnd) ? '1:N' : '1:1';
 }
 
-export const emptyProposal = () => ({ tables: [], positions: {}, relationships: [], cardinality: {}, star: {} });
+export const emptyProposal = () => ({ tables: [], positions: {}, relationships: [], cardinality: {}, star: {}, excluded: [] });
 
 /** The part of the source a data model belongs to: "main.sales", "maximo" or "demo.retail". */
 export function scopeName(source, catalog, schema) {
@@ -168,7 +168,10 @@ export function validateProposal(content) {
       identity: a.identity !== false,
     };
   }
-  return { tables: out, positions, relationships, cardinality, star };
+  // Source tables left out of this model. Only the model changes: the table and its data stay.
+  const excluded = [...new Set((Array.isArray(content.excluded) ? content.excluded : []).map(str).filter((id) => id && id.length <= 300))]
+    .slice(0, 2000);
+  return { tables: out, positions, relationships, cardinality, star, excluded };
 }
 
 /**
@@ -179,8 +182,11 @@ export function validateProposal(content) {
  *   broken  "table.column → target" references whose target no longer exists
  */
 export function applyProposals(model, { source, scope, proposal }) {
-  const empty = !proposal?.tables?.length && !proposal?.relationships?.length && !Object.keys(proposal?.cardinality ?? {}).length;
-  if (!model || !scope || empty) return { model, built: [], broken: [] };
+  const empty = !proposal?.tables?.length && !proposal?.relationships?.length && !Object.keys(proposal?.cardinality ?? {}).length
+    && !proposal?.excluded?.length;
+  if (!model || !scope || empty) return { model, built: [], broken: [], removed: [] };
+  const { model: kept, removed } = excludeTables(model, proposal.excluded);
+  model = kept;
   const existing = new Set(model.tables.filter((t) => !t.external).map((t) => t.id));
   const built = [];
   const added = [];
@@ -215,11 +221,13 @@ export function applyProposals(model, { source, scope, proposal }) {
   const columnsOf = new Map(tables.map((t) => [t.id, new Set(t.columns.map((c) => c.name))]));
 
   const broken = [];
+  const removedIds = new Set(removed.map((t) => t.id));
   const relationships = [...model.relationships];
   for (const t of added) {
     for (const c of t.columns) {
       if (!c.references) continue;
       const { table, column } = c.references;
+      if (removedIds.has(table)) continue;
       if (!columnsOf.get(table)?.has(column)) {
         broken.push(`${t.name}.${c.name} → ${table}.${column}`);
         continue;
@@ -239,6 +247,7 @@ export function applyProposals(model, { source, scope, proposal }) {
   // the relationship stays between the tables.
   const label = (id) => tables.find((t) => t.id === id)?.name ?? id;
   for (const d of proposal.relationships ?? []) {
+    if (removedIds.has(d.from.table) || removedIds.has(d.to.table)) continue;
     if (!columnsOf.has(d.from.table) || !columnsOf.has(d.to.table)) {
       broken.push(`${label(d.from.table)} → ${label(d.to.table)} (drawn)`);
       continue;
@@ -263,7 +272,38 @@ export function applyProposals(model, { source, scope, proposal }) {
       ? { ...rel, override: { fromEnd: overrides[rel.id].fromEnd, toEnd: overrides[rel.id].toEnd }, phrase: overrides[rel.id].phrase }
       : rel,
   );
-  return { model: { ...model, tables, relationships: withOverrides }, built, broken };
+  return { model: { ...model, tables, relationships: withOverrides }, built, broken, removed };
+}
+
+/**
+ * Leaves the excluded source tables out of a loaded model, with their
+ * relationships and any external table that only they referenced.
+ * Returns { model, removed: [{ id, name }] } for the tables that were there.
+ */
+function excludeTables(model, excluded = []) {
+  const ids = new Set(excluded);
+  const removed = model.tables.filter((t) => ids.has(t.id) && !t.external).map((t) => ({ id: t.id, name: t.name }));
+  if (!removed.length) return { model, removed };
+  const gone = new Set(removed.map((t) => t.id));
+  const relationships = model.relationships.filter((r) => !gone.has(r.from.table) && !gone.has(r.to.table));
+  const linked = new Set(relationships.flatMap((r) => [r.from.table, r.to.table]));
+  const tables = model.tables.filter((t) => !gone.has(t.id) && (!t.external || linked.has(t.id)));
+  return { model: { ...model, tables, relationships }, removed };
+}
+
+/**
+ * Leaves a source table out of the model, or puts it back. Its layout, star
+ * annotation, cardinality and drawn relationships are kept, so putting it back
+ * restores it as it was.
+ */
+export function excludeTable(proposal, id) {
+  const excluded = proposal.excluded ?? [];
+  return excluded.includes(id) ? proposal : { ...proposal, excluded: [...excluded, id] };
+}
+
+export function includeTable(proposal, ids) {
+  const back = new Set([ids].flat());
+  return { ...proposal, excluded: (proposal.excluded ?? []).filter((id) => !back.has(id)) };
 }
 
 /** Sets the cardinality (and phrase) of a relationship: a drawn one in place, any other as an override. */
@@ -445,5 +485,6 @@ export function retargetContent(content, fromScope, toScope) {
     relationships: (content.relationships ?? []).map((r) => ({ ...r, from: { ...r.from, table: move(r.from?.table) }, to: { ...r.to, table: move(r.to?.table) } })),
     cardinality: moveKeys(content.cardinality),
     star: moveKeys(content.star),
+    excluded: (content.excluded ?? []).map(move),
   };
 }

@@ -35,6 +35,8 @@ import {
   placeNodes,
   proposedTableId,
   removeEntity,
+  excludeTable,
+  includeTable,
   renameStarColumns,
   retargetContent,
   upsertEntity,
@@ -269,9 +271,13 @@ export default function App() {
   };
 
   const currentPositions = () => Object.fromEntries(rf.getNodes().map((n) => [n.id, { ...n.position }]));
+  // Removed tables keep their last position, so they come back where they were.
+  const removedPositions = () =>
+    Object.fromEntries((proposal.excluded ?? []).filter((id) => proposal.positions?.[id]).map((id) => [id, proposal.positions[id]]));
   const modelContent = () => ({
     tables: proposal.tables,
-    positions: currentPositions(),
+    positions: { ...removedPositions(), ...currentPositions() },
+    excluded: proposal.excluded ?? [],
     relationships: proposal.relationships ?? [],
     cardinality: proposal.cardinality ?? {},
     star: proposal.star ?? {},
@@ -399,6 +405,22 @@ export default function App() {
     setSelectedId(null);
     setEditing(null);
     editProposal(removeEntity(proposal, scope, table.name));
+  };
+
+  // Leaves a source table out of this data model. The table and its data are not changed.
+  const removeFromModel = (table) => {
+    const position = rf.getNode(table.id)?.position;
+    setSelectedId(null);
+    setHoveredId(null);
+    editProposal(excludeTable({ ...proposal, positions: { ...proposal.positions, ...(position && { [table.id]: { ...position } }) } }, table.id));
+    setNotice(`Removed ${table.label ?? table.name} from the data model. The table and its data are unchanged; restore it from "Removed from model" in the sidebar.`);
+  };
+
+  const restoreToModel = (ids) => {
+    const back = [ids].flat();
+    const positions = Object.fromEntries(back.filter((id) => proposal.positions?.[id]).map((id) => [id, proposal.positions[id]]));
+    editProposal(includeTable(proposal, back), { ...currentPositions(), ...positions });
+    setNotice(null);
   };
 
   const openModel = (row) => {
@@ -912,6 +934,25 @@ export default function App() {
               </button>
             </div>
           )}
+          {merged.removed.length > 0 && (
+            <details className="removed-tables small">
+              <summary>
+                Removed from model ({merged.removed.length})
+              </summary>
+              <p className="muted">Left out of this data model only; the tables and their data are unchanged.</p>
+              <ul>
+                {merged.removed.map((t) => (
+                  <li key={t.id}>
+                    <span>{t.name}</span>
+                    <button className="link" onClick={() => restoreToModel(t.id)}>Restore</button>
+                  </li>
+                ))}
+              </ul>
+              {merged.removed.length > 1 && (
+                <button className="link" onClick={() => restoreToModel(merged.removed.map((t) => t.id))}>Restore all</button>
+              )}
+            </details>
+          )}
           {merged.broken.length > 0 && (
             <div className="notice warn small">
               Some references point at tables that are no longer in the schema: {merged.broken.join('; ')}.
@@ -995,7 +1036,7 @@ export default function App() {
               setMenu({ x: e.clientX - box.left, y: e.clientY - box.top, flow: rf.screenToFlowPosition({ x: e.clientX, y: e.clientY }) });
             }}
             onNodeContextMenu={(e, node) => {
-              if (!node.data.table.proposed) return;
+              if (!scope || node.data.table.external) return;
               e.preventDefault();
               const box = canvasRef.current.getBoundingClientRect();
               setMenu({ x: e.clientX - box.left, y: e.clientY - box.top, node: node.data.table });
@@ -1030,7 +1071,7 @@ export default function App() {
           </ReactFlow>
 
           {loading && <div className="overlay">Loading…</div>}
-          {!loading && view && view.tables.length === 0 && (
+          {!loading && view && view.tables.length === 0 && !merged.removed.length && (
             <div className="overlay">
               No tables found in this schema.
               {source === 'uc' && (
@@ -1047,7 +1088,18 @@ export default function App() {
 
           {menu && (
             <div className="context-menu" style={{ left: menu.x, top: menu.y }} onContextMenu={(e) => e.preventDefault()}>
-              {menu.node ? (
+              {menu.node && !menu.node.proposed ? (
+                <button
+                  disabled={Boolean(editing)}
+                  title="Hide it from this data model. The table and its data are not changed."
+                  onClick={() => {
+                    setMenu(null);
+                    removeFromModel(menu.node);
+                  }}
+                >
+                  Remove {menu.node.label ?? menu.node.name} from model
+                </button>
+              ) : menu.node ? (
                 <>
                   <button disabled={Boolean(editing)} onClick={() => editEntity(menu.node.name)}>Edit {menu.node.name}</button>
                   <button
@@ -1115,6 +1167,7 @@ export default function App() {
               mapped={mapped}
               onEditEntity={selectedTable.proposed ? () => editEntity(selectedTable.name) : null}
               onRemoveEntity={selectedTable.proposed ? () => removeProposed(selectedTable) : null}
+              onRemoveFromModel={scope && !selectedTable.proposed && !selectedTable.external ? () => removeFromModel(selectedTable) : null}
               starAnnotation={scope ? star[selectedTable.id] ?? null : undefined}
               starIssues={starIssues.filter((i) => i.table === selectedTable.id)}
               onStarChange={scope && !selectedTable.external ? (a) => setStar(selectedTable.id, a) : null}

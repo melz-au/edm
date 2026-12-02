@@ -76,9 +76,16 @@ You can design new tables on top of a schema's ERD and save the result as a
    Drawn relationships and edited cardinalities are drawn in purple. They are
    part of the data model, saved with it, and never change the source schema.
    Generated DDL lists drawn relationships as comments, not as keys.
-4. **Save as…** stores the model in Lakebase with a name and description:
-   the proposed entities, drawn relationships, cardinalities, and where every
-   table sits on the diagram. **Save**
+4. **Leave tables out.** Right-click an existing table, or open its details
+   panel, and choose **Remove from model** to leave it out of this data model,
+   along with its relationships. Only the model changes: the table and its data
+   are not touched. Removed tables are listed under **Removed from model** in
+   the sidebar, where **Restore** puts them back with their position, star
+   schema settings and drawn relationships. (A proposed entity's **Remove from
+   model** deletes the proposal itself.)
+5. **Save as…** stores the model in Lakebase with a name and description:
+   the proposed entities, drawn relationships, cardinalities, the tables left
+   out, and where every table sits on the diagram. **Save**
    stores a new version. Dragging tables or re-running the layout counts as a
    change.
 
