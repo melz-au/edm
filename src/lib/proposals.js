@@ -32,12 +32,20 @@ export const LIMITS = {
   included: 500, description: 2000, notes: 5000, owner: 200, tags: 20, tag: 40,
 };
 
-export const ENDS = ['one', 'zero-one', 'one-many', 'many'];
-export const END_LABELS = { one: 'exactly one', 'zero-one': 'zero or one', 'one-many': 'one or many', many: 'zero or many' };
+// 'none' leaves an end unspecified: no crow's foot marker is drawn there.
+export const ENDS = ['one', 'zero-one', 'one-many', 'many', 'none'];
+export const END_LABELS = {
+  one: 'exactly one', 'zero-one': 'zero or one', 'one-many': 'one or many', many: 'zero or many', none: 'unspecified',
+};
 const isMany = (end) => end === 'many' || end === 'one-many';
 
-/** "N:1", "1:1", "1:N" or "M:N" for a from end and a to end. */
+/** "N:1", "1:1", "1:N" or "M:N" for a from end and a to end; "?" for an unspecified end. */
 export function cardinalityText(fromEnd, toEnd) {
+  if (fromEnd === 'none' && toEnd === 'none') return 'unspecified';
+  if (fromEnd === 'none' || toEnd === 'none') {
+    const side = (end) => (end === 'none' ? '?' : isMany(end) ? 'N' : '1');
+    return `${side(fromEnd)}:${side(toEnd)}`;
+  }
   if (isMany(fromEnd)) return isMany(toEnd) ? 'M:N' : 'N:1';
   return isMany(toEnd) ? '1:N' : '1:1';
 }
