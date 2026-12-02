@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useState } from 'react';
 import { Handle, Position } from '@xyflow/react';
 import EntityEditor from './EntityEditor.jsx';
 import { ROLE_BADGES } from '../lib/star.js';
@@ -23,6 +23,7 @@ function TableNode({ data }) {
   // A proposed entity being edited is its own form.
   if (data.editor) return <EntityEditor {...data.editor} />;
   const { table, columnMode, level, highlightColumns, categorical, pii, dq, star, meta } = data;
+  const [renaming, setRenaming] = useState(false);
   const columns = visibleColumns(table, columnMode);
   const hidden = table.columns.length - columns.length;
   const badge = TYPE_BADGE[table.type];
@@ -35,7 +36,38 @@ function TableNode({ data }) {
       <Handle type="source" position={Position.Bottom} id={TABLE_HANDLE_BOTTOM} className="erd-handle" />
       <div className="table-node__header" title={[meta?.description ?? table.comment, table.id].filter(Boolean).join('\n')}>
         <Handle type="source" position={Position.Left} id={TABLE_HANDLE_IN} className="erd-handle" />
-        <span className="table-node__name">{table.label ?? table.name}</span>
+        {renaming ? (
+          <input
+            className="table-node__rename nodrag nopan"
+            defaultValue={table.label ?? table.name}
+            autoFocus
+            maxLength={100}
+            aria-label={`Business name for ${table.name}`}
+            onClick={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === 'Escape') setRenaming(false);
+              if (e.key === 'Enter') e.currentTarget.blur();
+            }}
+            onBlur={(e) => {
+              setRenaming(false);
+              const name = e.currentTarget.value.trim();
+              if (name !== (table.label ?? table.name)) data.onRename(name);
+            }}
+          />
+        ) : (
+          <span
+            className="table-node__name"
+            title={data.onRename ? 'Double-click to propose a business name' : undefined}
+            onDoubleClick={data.onRename ? (e) => {
+              e.stopPropagation();
+              setRenaming(true);
+            } : undefined}
+          >
+            {table.label ?? table.name}
+          </span>
+        )}
         {badge && level === 'physical' && <span className="table-node__badge">{badge}</span>}
         {star && <span className={`table-node__badge role ${star.role}`}>{ROLE_BADGES[star.role]}</span>}
         {table.proposed && level !== 'conceptual' && <span className="table-node__badge proposed">proposed</span>}

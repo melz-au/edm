@@ -13,7 +13,8 @@
 //     star: { [tableId]: { role, scd, surrogate, business, grain, identity } },
 //     excluded: [tableId],   source tables of this schema left out of the model
 //     included: [tableId],   source tables from other schemas added to it
-//     meta: { [tableId]: { description, owner, tags: [], notes } },
+//     meta: { [tableId]: { name, description, owner, tags: [], notes } },
+//              name is a proposed business name for the logical and conceptual views
 //     anchors: { [relationshipId]: { source?, target? } }   connection points
 //              a line's ends were dragged to (React Flow handle ids)
 //   }
@@ -31,7 +32,7 @@ export const IDENT = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
 const TYPE = /^[A-Za-z][A-Za-z0-9_ ]*(\([0-9, ]+\))?(\[\])?$/;
 export const LIMITS = {
   tables: 200, columns: 300, comment: 1000, type: 64, relationships: 500, phrase: 100,
-  included: 500, description: 2000, notes: 5000, owner: 200, tags: 20, tag: 40,
+  included: 500, description: 2000, notes: 5000, owner: 200, tags: 20, tag: 40, name: 100,
 };
 
 // 'none' leaves an end unspecified: no marker is drawn there. 'arrow' draws a
@@ -233,12 +234,13 @@ export function cleanMeta(m) {
     .map((t) => str(t).slice(0, LIMITS.tag))
     .filter(Boolean))].slice(0, LIMITS.tags);
   const out = {
+    name: str(m.name).slice(0, LIMITS.name) || null,
     description: str(m.description).slice(0, LIMITS.description) || null,
     owner: str(m.owner).slice(0, LIMITS.owner) || null,
     tags,
     notes: str(m.notes).slice(0, LIMITS.notes) || null,
   };
-  return out.description || out.owner || out.tags.length || out.notes ? out : null;
+  return out.name || out.description || out.owner || out.tags.length || out.notes ? out : null;
 }
 
 /**

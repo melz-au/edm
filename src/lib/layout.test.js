@@ -115,3 +115,17 @@ test('an arrow end draws an arrowhead', () => {
   assert.equal(edge.markerEnd, 'erd-arrow');
   assert.equal(deriveView(model, 'logical').relationships[0].label, 'A → B');
 });
+
+test('proposed business names replace generated entity names above the physical level', () => {
+  const model = {
+    tables: [
+      { id: 's.order_items', name: 'order_items', columns: [{ name: 'id', pk: true }, { name: 'order_id' }] },
+      { id: 's.orders', name: 'orders', columns: [{ name: 'id', pk: true }] },
+    ],
+    relationships: [{ id: 'r', from: { table: 's.order_items', columns: ['order_id'] }, to: { table: 's.orders', columns: ['id'] } }],
+  };
+  const names = new Map([['s.orders', 'Customer Order']]);
+  assert.deepEqual(deriveView(model, 'conceptual', { names }).tables.map((t) => t.label), ['Order Item', 'Customer Order']);
+  assert.equal(deriveView(model, 'logical', { names }).relationships[0].label, 'Order Item N:1 Customer Order');
+  assert.equal(deriveView(model, 'physical', { names }).tables[1].label, 'orders', 'physical keeps table names');
+});

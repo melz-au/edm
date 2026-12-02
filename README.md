@@ -101,7 +101,12 @@ You can design new tables on top of a schema's ERD and save the result as a
    schema settings and drawn relationships. (A proposed entity's **Remove from
    model** deletes the proposal itself.)
 6. **Describe entities.** Each entity's details panel has a **Description and
-   notes** section: a description, an owner, tags and free-form notes. They
+   notes** section: a business name, a description, an owner, tags and
+   free-form notes. The **business name** replaces the generated name
+   (`order_items` → *Order Item*) in the logical and conceptual views, the
+   table list and relationship labels; in the conceptual view you can also
+   double-click an entity's name to propose one. Clear it to go back to the
+   generated name. The physical view keeps the table names. They
    are saved with the data model and never written to the source. For a
    proposed entity the description is also its comment in generated DDL. A ✎
    on the diagram marks an entity with notes (hover it to read them), and the

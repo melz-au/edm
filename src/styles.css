@@ -795,3 +795,7 @@ input.invalid { border-color: #f04438 !important; background: #fffbfa; }
   box-shadow: 0 4px 16px rgba(16, 24, 40, 0.12); font-size: 13px;
 }
 .bulk-bar input { border: 1px solid var(--border); border-radius: 6px; padding: 3px 8px; font-size: 12px; width: 110px; }
+.table-node__rename {
+  flex: 1; min-width: 0; font: inherit; font-weight: 600; color: var(--text); background: var(--panel);
+  border: 1px solid var(--accent); border-radius: 4px; padding: 1px 4px;
+}

@@ -334,7 +334,12 @@ export default function App() {
     () => applyProposals(withOthers.model, { source, scope, proposal }),
     [withOthers, source, scope, proposal],
   );
-  const view = useMemo(() => deriveView(merged.model, level), [merged, level]);
+  // Business names proposed in the data model, for the logical and conceptual views.
+  const names = useMemo(
+    () => new Map(Object.entries(proposal.meta ?? {}).filter(([, m]) => m.name).map(([id, m]) => [id, m.name])),
+    [proposal.meta],
+  );
+  const view = useMemo(() => deriveView(merged.model, level, { names }), [merged, level, names]);
 
   const layout = useCallback(() => {
     if (!view) {
@@ -578,6 +583,9 @@ export default function App() {
   };
 
   const setEntityMeta = (id, patch) => editProposal(setMeta(proposal, scope, id, patch));
+  // Lets a node rename itself without its data changing on every edit (an empty name goes back to the generated one).
+  const renameRef = useRef(null);
+  renameRef.current = (id, name) => setEntityMeta(id, { name });
   // What the model says about an entity; a proposed entity's description is its comment.
   const metaOf = (table) => {
     const m = proposal.meta?.[table.id] ?? null;
@@ -929,6 +937,10 @@ export default function App() {
           editor: n.id === editorFor?.id ? editorFor.props : undefined,
           star: starByTable.get(n.id),
           meta: metaOf(n.data.table),
+          // Conceptual view: double-click an entity's name to propose a business name.
+          onRename: level === 'conceptual' && scope && !n.data.table.external && !editing
+            ? (name) => renameRef.current(n.id, name)
+            : undefined,
         },
         // The node being edited sits above its neighbours while it is larger.
         ...(n.id === editorFor?.id ? { zIndex: 1000, className: 'editing' } : {}),
@@ -936,7 +948,7 @@ export default function App() {
     });
 
     return { displayNodes, displayEdges };
-  }, [nodes, edges, activeId, selectedId, query, categoricalByTable, piiByTable, dqScores, editorFor, starByTable, proposal.meta, proposal.anchors]);
+  }, [nodes, edges, activeId, selectedId, query, categoricalByTable, piiByTable, dqScores, editorFor, starByTable, proposal.meta, proposal.anchors, level, scope, editing]);
 
   const filteredTables = useMemo(
     () =>
@@ -949,10 +961,10 @@ export default function App() {
   // Tables of the schema being browsed.
   const browseTables = useMemo(
     () =>
-      (browse?.model ? deriveView(browse.model, level).tables : [])
+      (browse?.model ? deriveView(browse.model, level, { names }).tables : [])
         .filter((t) => !t.external && (!query || matchesQuery(t, query)))
         .sort((a, b) => a.label.localeCompare(b.label)),
-    [browse, level, query],
+    [browse, level, query, names],
   );
 
   const selectedTable = selectedId ? tablesById.get(selectedId) : null;
@@ -1327,7 +1339,7 @@ export default function App() {
             onNodeClick={(e, node) => setSelectedId(isModifierClick(e) ? null : node.id)}
             multiSelectionKeyCode={['Meta', 'Control', 'Shift']}
             selectionKeyCode="Shift"
-            onNodeDoubleClick={(_, node) => node.data.table.proposed && !editing && editEntity(node.data.table.name)}
+            onNodeDoubleClick={(_, node) => level !== 'conceptual' && node.data.table.proposed && !editing && editEntity(node.data.table.name)}
             deleteKeyCode={null}
             onNodeMouseEnter={(_, node) => setHoveredId(node.id)}
             onNodeMouseLeave={() => setHoveredId(null)}

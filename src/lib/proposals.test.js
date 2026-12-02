@@ -354,7 +354,7 @@ test('tables from other schemas join the diagram with their relationships', () =
 test('entity metadata is cleaned, saved, follows renames and goes with removed proposals', () => {
   let p = validateProposal({ tables: [request] });
   p = setMeta(p, 'maximo', 'maximo.asset', { description: '  Physical assets ', owner: 'Asset team', tags: 'gold, master,gold,', notes: 'From Maximo' });
-  assert.deepEqual(p.meta['maximo.asset'], { description: 'Physical assets', owner: 'Asset team', tags: ['gold', 'master'], notes: 'From Maximo' });
+  assert.deepEqual(p.meta['maximo.asset'], { name: null, description: 'Physical assets', owner: 'Asset team', tags: ['gold', 'master'], notes: 'From Maximo' });
   p = setMeta(p, 'maximo', 'maximo.asset', { notes: '' });
   assert.equal(p.meta['maximo.asset'].notes, null);
   p = setMeta(p, 'maximo', 'maximo.asset', { description: '', owner: '', tags: [] });
@@ -363,7 +363,8 @@ test('entity metadata is cleaned, saved, follows renames and goes with removed p
   // A proposed entity's description is its comment (and so its DDL comment).
   p = setMeta(p, 'maximo', 'maximo.service_request', { description: 'Raised by customers', notes: 'Agreed in workshop 2' });
   assert.equal(p.tables[0].comment, 'Raised by customers');
-  assert.deepEqual(p.meta['maximo.service_request'], { description: null, owner: null, tags: [], notes: 'Agreed in workshop 2' });
+  assert.deepEqual(p.meta['maximo.service_request'], { name: null, description: null, owner: null, tags: [], notes: 'Agreed in workshop 2' });
+  assert.equal(setMeta(p, 'maximo', 'maximo.asset', { name: ' Network asset ' }).meta['maximo.asset'].name, 'Network asset');
   assert.deepEqual(validateProposal(p).meta, p.meta);
 
   const renamed = upsertEntity(p, 'maximo', { ...p.tables[0], name: 'customer_request' }, 'service_request');

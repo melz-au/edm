@@ -131,13 +131,18 @@ function findJunctions(model) {
   return junctions;
 }
 
-export function deriveView(model, level = 'physical') {
+/**
+ * The model as shown at a level. `names` maps table ids to business names
+ * proposed in the data model; they replace the generated entity names in the
+ * logical and conceptual views.
+ */
+export function deriveView(model, level = 'physical', { names } = {}) {
   if (!model) return null;
   const tablesById = new Map(model.tables.map((t) => [t.id, t]));
 
   const tables = model.tables.map((t) => ({
     ...t,
-    label: level === 'physical' ? t.name : entityName(t.name),
+    label: level === 'physical' ? t.name : names?.get(t.id) || entityName(t.name),
     columns: t.columns.map((c) => ({
       ...c,
       label: level === 'physical' ? c.name : attributeName(c.name),
