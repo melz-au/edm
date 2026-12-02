@@ -777,7 +777,8 @@ export default function App() {
       return {
         ...e,
         className: `${e.className}${connected ? ' active' : ''}${activeId && !connected ? ' dimmed' : ''}`,
-        label: connected ? e.data.relationship.label : e.data.relationship.phrase || undefined,
+        // Text set on the line replaces the default label, hovered or not.
+        label: e.data.relationship.phrase || (connected ? e.data.relationship.label : undefined),
         zIndex: connected ? 10 : 0,
       };
     });

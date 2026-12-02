@@ -1,12 +1,16 @@
 import { useEffect, useState } from 'react';
 import { END_LABELS, ENDS } from '../lib/proposals.js';
 
+// How each end reads in the editor; 'none' draws no marker.
+const OPTION_LABELS = { ...END_LABELS, none: 'unspecified (no marker)' };
+
 /**
  * Edits one relationship's cardinality on the diagram, in crow's foot terms:
- * how many rows of each table go with one row of the other, plus an optional
- * verb phrase ("places"). Changes apply straight away to the unsaved data
- * model. Drawn relationships can be deleted; others can go back to what the
- * keys imply.
+ * how many rows of each table go with one row of the other (or unspecified,
+ * with no marker), plus optional text shown on the line in place of the
+ * default label. Changes apply straight away to the unsaved data model.
+ * Drawn relationships can be deleted; others can go back to what the keys
+ * imply.
  */
 export default function RelationshipEditor({ rel, fromLabel, toLabel, position, onChange, onClear, onClose }) {
   const [phrase, setPhrase] = useState(rel.phrase ?? '');
@@ -24,7 +28,7 @@ export default function RelationshipEditor({ rel, fromLabel, toLabel, position, 
   const select = (value, onSelect, label) => (
     <select value={value} onChange={(e) => onSelect(e.target.value)} aria-label={label}>
       {ENDS.map((e) => (
-        <option key={e} value={e}>{END_LABELS[e]}</option>
+        <option key={e} value={e}>{OPTION_LABELS[e]}</option>
       ))}
     </select>
   );
@@ -52,17 +56,25 @@ export default function RelationshipEditor({ rel, fromLabel, toLabel, position, 
             <strong>{fromLabel}</strong>
           </div>
           <label className="rel-editor__line">
-            Phrase
+            Line text
             <input
               value={phrase}
               maxLength={100}
-              placeholder="e.g. places, belongs to"
+              placeholder="Replaces the text on the line, e.g. places"
               onChange={(e) => setPhrase(e.target.value)}
               onBlur={() => phrase.trim() !== (rel.phrase ?? '') && set({ phrase: phrase.trim() || null })}
               onKeyDown={(e) => e.key === 'Enter' && set({ phrase: phrase.trim() || null })}
             />
           </label>
           <div className="rel-editor__actions">
+            <button
+              className="btn small"
+              disabled={current.fromEnd === 'none' && current.toEnd === 'none'}
+              title="Draw the line without crow's foot markers at either end"
+              onClick={() => set({ fromEnd: 'none', toEnd: 'none' })}
+            >
+              No cardinality
+            </button>
             {rel.drawn ? (
               <button className="btn small danger" onClick={onClear}>Delete relationship</button>
             ) : (

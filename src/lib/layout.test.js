@@ -68,3 +68,17 @@ test('physical view keeps left-to-right column-level edges', () => {
   assert.ok(edges.some((e) => e.sourceHandle.endsWith('-out') && e.sourceHandle !== '__table-out'));
   assert.equal(nodes.length, 9);
 });
+
+test('an unspecified end draws no marker', () => {
+  const model = {
+    tables: [
+      { id: 's.a', name: 'a', columns: [{ name: 'id', pk: true }, { name: 'b_id' }] },
+      { id: 's.b', name: 'b', columns: [{ name: 'id', pk: true }] },
+    ],
+    relationships: [{ id: 'r', from: { table: 's.a', columns: ['b_id'] }, to: { table: 's.b', columns: ['id'] }, override: { fromEnd: 'none', toEnd: 'one' } }],
+  };
+  const [edge] = buildGraph(deriveView(model, 'physical')).edges;
+  assert.equal(edge.markerStart, undefined);
+  assert.equal(edge.markerEnd, 'erd-one');
+  assert.equal(deriveView(model, 'physical').relationships[0].cardinality, '?:1');
+});

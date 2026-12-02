@@ -190,6 +190,13 @@ test('cardinalityText reads both ends', () => {
   assert.equal(cardinalityText('zero-one', 'one'), '1:1');
   assert.equal(cardinalityText('one', 'many'), '1:N');
   assert.equal(cardinalityText('many', 'one-many'), 'M:N');
+  assert.equal(cardinalityText('none', 'none'), 'unspecified');
+  assert.equal(cardinalityText('many', 'none'), 'N:?');
+  assert.equal(cardinalityText('none', 'zero-one'), '?:1');
+  assert.deepEqual(
+    validateProposal({ cardinality: { r1: { fromEnd: 'none', toEnd: 'none', phrase: 'is linked to' } } }).cardinality.r1,
+    { fromEnd: 'none', toEnd: 'none', phrase: 'is linked to' },
+  );
 });
 
 test('drawn relationships and cardinality overrides validate and apply', () => {

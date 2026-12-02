@@ -153,7 +153,7 @@ export function deriveView(model, level = 'physical') {
     if (r.phrase) {
       rel.label = `${fromLabel} ${r.phrase} ${toLabel} (${rel.cardinality})`;
     } else if (level !== 'physical') {
-      rel.label = `${fromLabel} ${rel.cardinality} ${toLabel}`;
+      rel.label = rel.cardinality === 'unspecified' ? `${fromLabel} – ${toLabel}` : `${fromLabel} ${rel.cardinality} ${toLabel}`;
     } else {
       rel.label = r.name;
     }

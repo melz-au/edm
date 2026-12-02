@@ -1,4 +1,6 @@
-const CARDINALITY_TEXT = { 'N:1': 'many-to-one', '1:1': 'one-to-one', '1:N': 'one-to-many', 'M:N': 'many-to-many' };
+const CARDINALITY_TEXT = {
+  'N:1': 'many-to-one', '1:1': 'one-to-one', '1:N': 'one-to-many', 'M:N': 'many-to-many', unspecified: 'cardinality not specified',
+};
 
 import { useState } from 'react';
 import DataQuality from './DataQuality.jsx';

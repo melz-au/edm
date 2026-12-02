@@ -67,9 +67,11 @@ You can design new tables on top of a schema's ERD and save the result as a
    - **Both ends:** each end is exactly one, zero or one, one or many, or zero
      or many, as read in sentences: "Each *asset spec* has *zero or one*
      *class structure*" and "Each *class structure* has *one or many* *asset
-     spec*". The crow's foot markers follow.
-   - **A verb phrase**, such as *is classified by*, shown on the line and in
-     the logical view's labels.
+     spec*". The crow's foot markers follow. An end can also be
+     **unspecified**, which draws no marker there; **No cardinality** clears
+     both ends, leaving a plain line.
+   - **Line text**, such as *is classified by*, replaces the text on the line.
+     It is always shown, not only when the line is hovered or selected.
    - **Delete relationship** removes a drawn relationship. **Reset to keys**
      makes an existing relationship take its cardinality from the keys again.
 
