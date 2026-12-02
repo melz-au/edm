@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   applyProposals,
+  excludeTable,
+  includeTable,
   retargetContent,
   cardinalityText,
   clearRelationship,
@@ -258,4 +260,42 @@ test('retargetContent moves a model between schemas', () => {
   assert.deepEqual(Object.keys(moved.cardinality), ['main.water_star.fact:fk_x']);
   assert.deepEqual(Object.keys(moved.star), ['main.water_star.dim_date', 'water_star_old.x'], 'only whole-scope prefixes move');
   assert.equal(retargetContent(content, 'water_star', 'water_star'), content);
+});
+
+test('excluded source tables leave the model, with their links, and come back as they were', () => {
+  const model = {
+    tables: [
+      ...base.tables,
+      { id: 'maximo.workorder', name: 'workorder', schema: 'maximo', columns: [{ name: 'wonum', type: 'text', pk: true }, { name: 'assetnum', type: 'text' }] },
+    ],
+    relationships: [
+      { id: 'maximo.asset:fk_site', from: { table: 'maximo.asset', columns: ['siteid'] }, to: { table: 'other.site', columns: ['siteid'] } },
+      { id: 'maximo.workorder:fk_asset', from: { table: 'maximo.workorder', columns: ['assetnum'] }, to: { table: 'maximo.asset', columns: ['assetnum'] } },
+    ],
+  };
+  let proposal = {
+    ...validateProposal({ tables: [request] }),
+    positions: { 'maximo.asset': { x: 5, y: 6 } },
+    star: { 'maximo.asset': { role: 'dimension', surrogate: 'assetnum' } },
+    relationships: [{ id: 'd1', from: { table: 'maximo.workorder' }, to: { table: 'maximo.asset' }, fromEnd: 'many', toEnd: 'one' }],
+  };
+  proposal = excludeTable(proposal, 'maximo.asset');
+  assert.deepEqual(excludeTable(proposal, 'maximo.asset').excluded, ['maximo.asset'], 'no duplicates');
+
+  const { model: out, removed, broken } = applyProposals(model, { source: 'lakebase', scope: 'maximo', proposal });
+  assert.deepEqual(removed, [{ id: 'maximo.asset', name: 'asset' }]);
+  assert.deepEqual(out.tables.map((t) => t.id), ['maximo.workorder', 'maximo.service_request'], 'its external parent goes too');
+  assert.ok(out.relationships.every((r) => r.from.table !== 'maximo.asset' && r.to.table !== 'maximo.asset'));
+  assert.deepEqual(broken, [], 'links to a removed table are not reported as broken');
+  assert.deepEqual(validateProposal(proposal).excluded, ['maximo.asset'], 'saved with the model');
+  assert.deepEqual(retargetContent(proposal, 'maximo', 'main.maximo').excluded, ['main.maximo.asset']);
+
+  const back = includeTable(proposal, ['maximo.asset']);
+  assert.deepEqual(back.excluded, []);
+  assert.deepEqual(back.positions, proposal.positions, 'layout kept for when it comes back');
+  assert.equal(back.star['maximo.asset'].role, 'dimension');
+  assert.equal(applyProposals(model, { source: 'lakebase', scope: 'maximo', proposal: back }).model.tables.length, 4);
+
+  const onlyExcluded = applyProposals(model, { source: 'lakebase', scope: 'maximo', proposal: { ...validateProposal({}), excluded: ['maximo.workorder'] } });
+  assert.deepEqual(onlyExcluded.removed.map((t) => t.name), ['workorder'], 'works with no proposed entities');
 });

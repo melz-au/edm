@@ -142,6 +142,7 @@ export default function TableDetails({
   onChangeSubmitted,
   onEditEntity,
   onRemoveEntity,
+  onRemoveFromModel,
   onShowDdl,
   starAnnotation,
   starIssues = [],
@@ -207,6 +208,15 @@ export default function TableDetails({
             {onRemoveEntity && <button className="btn small danger" onClick={onRemoveEntity}>Remove from model</button>}
           </div>
         </>
+      )}
+      {onRemoveFromModel && (
+        <button
+          className="btn small"
+          onClick={onRemoveFromModel}
+          title="Hide it from this data model. The table and its data are not changed."
+        >
+          Remove from model
+        </button>
       )}
       {onEditData && (
         <button className="btn small" onClick={onEditData}>
