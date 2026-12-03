@@ -1780,6 +1780,8 @@ export default function App() {
                 }
               }}
               onMetaChange={scope && !selectedTable.external ? (patch) => setEntityMeta(selectedTable.id, patch) : null}
+              // Sample rows need the table to exist; Unity Catalog reads them through the SQL warehouse.
+              sampleSource={!selectedTable.external && !selectedTable.proposed && (source === 'demo' || canProfile) ? source : null}
               starAnnotation={scope ? star[selectedTable.id] ?? null : undefined}
               starIssues={starIssues.filter((i) => i.table === selectedTable.id)}
               onStarChange={scope && !selectedTable.external ? (a) => setStar(selectedTable.id, a) : null}

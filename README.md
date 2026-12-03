@@ -38,6 +38,12 @@ configuration.
 - A table's details panel has a search box above its columns (attributes in
   the logical view) that filters them by name, business name, data type or
   comment.
+- **Sample data** in the details panel shows a table's first 20 rows when you
+  choose **Show sample rows**. Columns that look like personal data (by name or
+  by their values, as in profiling) are masked on the server and marked
+  **PII**; long text is shortened. Unity Catalog tables are read through the
+  SQL warehouse, so this needs one, like profiling. The demo schema has no
+  data, so it shows a few made-up rows, labelled as such.
 
 ## Data models and proposed entities
 
@@ -576,6 +582,7 @@ app.yaml  Databricks Apps entry point (npm run start)
 | `GET /api/lakebase/erd?schema=&infer=true` | ERD model for a Lakebase schema |
 | `GET /api/demo/erd` | Sample retail schema |
 | `GET /api/{lakebase,uc}/profile?…&table=` | Categorical field profile of one table |
+| `GET /api/{lakebase,uc,demo}/sample?…&table=` | First rows of a table, personal data masked |
 | `GET /api/{lakebase,uc}/values?…&column=` | All distinct values of a column |
 | `GET /api/lakebase/rows?schema=&table=` | A page of rows for master data editing |
 | `GET /api/me` | Signed-in user and steward status |
