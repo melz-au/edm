@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { END_LABELS, ENDS } from '../lib/proposals.js';
 
 // How each end reads in the editor; 'none' draws no marker.
@@ -15,6 +15,12 @@ const OPTION_LABELS = { ...END_LABELS, none: 'unspecified (no marker)', arrow: '
 export default function RelationshipEditor({ rel, fromLabel, toLabel, position, onChange, onClear, onResetAnchors, onClose }) {
   const [phrase, setPhrase] = useState(rel.phrase ?? '');
   useEffect(() => setPhrase(rel.phrase ?? ''), [rel.id, rel.phrase]);
+  // The line text is what people most often change, so it has the focus when the editor opens.
+  const textRef = useRef(null);
+  useEffect(() => {
+    textRef.current?.focus();
+    textRef.current?.select();
+  }, [rel.id]);
 
   useEffect(() => {
     const onKey = (e) => e.key === 'Escape' && onClose();
@@ -58,6 +64,7 @@ export default function RelationshipEditor({ rel, fromLabel, toLabel, position, 
           <label className="rel-editor__line">
             Line text
             <input
+              ref={textRef}
               value={phrase}
               maxLength={100}
               placeholder="Replaces the text on the line, e.g. places"
