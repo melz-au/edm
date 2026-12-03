@@ -23,6 +23,9 @@ configuration.
   - **Conceptual:** entities and relationships only. Pure junction tables
     (whose primary key is made up of foreign keys to exactly two other tables)
     collapse into many-to-many relationships.
+- A composite primary key's columns are numbered **PK1**, **PK2**… in the
+  order the key is declared (column order when the source doesn't say); a
+  single-column key is just **PK**.
 - Cardinality comes from the keys at every level. A nullable foreign key is an
   optional relationship (○), and a foreign key that is also the child's
   primary key is one-to-one.
@@ -117,7 +120,8 @@ You can design new tables on top of a schema's ERD and save the result as a
    panel, and choose **Remove from model** to leave it out of this data model,
    along with its relationships. Only the model changes: the table and its data
    are not touched. Removed tables are listed under **Removed from model** in
-   the sidebar, where **Restore** puts them back with their position, star
+   the sidebar (with a search box; **Restore these** brings back just the
+   matches), where **Restore** puts them back with their position, star
    schema settings and drawn relationships. (A proposed entity's **Remove from
    model** deletes the proposal itself.)
 7. **Describe entities.** Each entity's details panel has a **Description and

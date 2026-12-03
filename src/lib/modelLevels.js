@@ -43,6 +43,18 @@ export function singularize(word) {
 }
 
 /** "order_items" → "Order Item", "dim_customer" → "Customer". */
+/**
+ * Primary key badges for a table's columns: "PK" for a single-column key, or
+ * "PK1", "PK2"… for a composite key, in key order (`pkSeq` when the source
+ * gives it, otherwise column order). Returns a Map of column name to label.
+ */
+export function pkLabels(table) {
+  const pk = (table?.columns ?? []).map((c, i) => ({ c, i })).filter(({ c }) => c.pk);
+  if (pk.length < 2) return new Map(pk.map(({ c }) => [c.name, 'PK']));
+  pk.sort((a, b) => (a.c.pkSeq ?? Infinity) - (b.c.pkSeq ?? Infinity) || a.i - b.i);
+  return new Map(pk.map(({ c }, n) => [c.name, `PK${n + 1}`]));
+}
+
 export function entityName(tableName) {
   const parts = words(tableName);
   // Drop common warehouse/physical prefixes and suffixes.

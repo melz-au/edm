@@ -2,6 +2,7 @@ import { memo, useState } from 'react';
 import { Handle, Position } from '@xyflow/react';
 import EntityEditor from './EntityEditor.jsx';
 import { ROLE_BADGES } from '../lib/star.js';
+import { pkLabels } from '../lib/modelLevels.js';
 import {
   TABLE_HANDLE_BOTTOM,
   TABLE_HANDLE_IN,
@@ -25,6 +26,7 @@ function TableNode({ data }) {
   const { table, columnMode, level, highlightColumns, categorical, pii, dq, star, meta } = data;
   const [renaming, setRenaming] = useState(false);
   const columns = visibleColumns(table, columnMode);
+  const pkLabel = pkLabels(table);
   const hidden = table.columns.length - columns.length;
   const badge = TYPE_BADGE[table.type];
 
@@ -119,7 +121,11 @@ function TableNode({ data }) {
             {star?.sk === c.name ? (
               <span className="key sk" title="Surrogate key">SK</span>
             ) : (
-              c.pk && <span className="key pk" title="Primary key">PK</span>
+              c.pk && (
+                <span className="key pk" title={pkLabel.size > 1 ? `Part ${pkLabel.get(c.name).slice(2)} of a ${pkLabel.size}-column primary key` : 'Primary key'}>
+                  {pkLabel.get(c.name)}
+                </span>
+              )
             )}
             {star?.bk.has(c.name) && <span className="key bk" title="Business key">BK</span>}
             {c.fk && <span className="key fk" title="Foreign key">FK</span>}

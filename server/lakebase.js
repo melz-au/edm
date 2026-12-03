@@ -137,7 +137,10 @@ export function buildModelFromPgRows(schema, columns, constraints) {
     const table = tables.get(id);
     if (!table) continue;
     if (con.type === 'p') {
-      for (const col of table.columns) if (con.columns.includes(col.name)) col.pk = true;
+      // Key order (1-based), for PK1, PK2 on a composite key.
+      for (const col of table.columns) {
+        if (con.columns.includes(col.name)) Object.assign(col, { pk: true, pkSeq: con.columns.indexOf(col.name) + 1 });
+      }
       continue;
     }
     for (const col of table.columns) if (con.columns.includes(col.name)) col.fk = true;

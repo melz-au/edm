@@ -131,3 +131,12 @@ test('proposed business names replace generated entity names above the physical 
   assert.deepEqual(deriveView(model, 'conceptual', { names }).tables.map((t) => t.renamedFrom), [undefined, 'orders'], 'renamed entities keep their table name for reference');
   assert.equal(deriveView(model, 'physical', { names }).tables[1].renamedFrom, undefined);
 });
+
+test('composite primary keys are numbered PK1, PK2 in key order', async () => {
+  const { pkLabels } = await import('./modelLevels.js');
+  const cols = (...c) => ({ columns: c.map(([name, pk, pkSeq]) => ({ name, pk, pkSeq })) });
+  assert.deepEqual([...pkLabels(cols(['id', true], ['name']))], [['id', 'PK']], 'a single-column key stays PK');
+  assert.deepEqual([...pkLabels(cols(['line_no', true, 2], ['order_id', true, 1]))], [['order_id', 'PK1'], ['line_no', 'PK2']]);
+  assert.deepEqual([...pkLabels(cols(['a', true], ['b'], ['c', true]))], [['a', 'PK1'], ['c', 'PK2']], 'column order when the source gives none');
+  assert.equal(pkLabels(cols(['x'])).size, 0);
+});

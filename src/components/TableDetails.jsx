@@ -6,6 +6,7 @@ import { useState } from 'react';
 import DataQuality from './DataQuality.jsx';
 import StarSection from './StarSection.jsx';
 import MetaSection from './MetaSection.jsx';
+import { pkLabels } from '../lib/modelLevels.js';
 
 function ProfileSection({ table, profile, canProfile, onProfile, linked, mapped, onCreateCodeSet, onMapCodes }) {
   const [busy, setBusy] = useState(false);
@@ -167,6 +168,7 @@ export default function TableDetails({
   const columns = q
     ? table.columns.filter((c) => [c.name, c.label, c.displayType ?? c.type, c.comment].some((v) => v && String(v).toLowerCase().includes(q)))
     : table.columns;
+  const pkLabel = pkLabels(table);
   const categorical = new Set(profile?.columns.filter((c) => c.categorical).map((c) => c.name));
   const piiNames = new Set(profile?.columns.filter((c) => c.pii).map((c) => c.name));
   const physical = level === 'physical';
@@ -284,7 +286,7 @@ export default function TableDetails({
           {columns.map((c) => (
             <tr key={c.name} title={[c.comment, !physical && c.name].filter(Boolean).join('\n') || undefined}>
               <td className="keys">
-                {c.pk && <span className="key pk">PK</span>}
+                {c.pk && <span className="key pk">{pkLabel.get(c.name)}</span>}
                 {c.fk && <span className="key fk">FK</span>}
                 {piiNames.has(c.name) && <span className="key pii">PII</span>}
                 {categorical.has(c.name) && !piiNames.has(c.name) && <span className="key cat">CAT</span>}

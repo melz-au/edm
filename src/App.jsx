@@ -665,6 +665,10 @@ export default function App() {
     setNotice(`Removed ${table.label ?? table.name} from the data model. The table and its data are unchanged; restore it from "Removed from model" in the sidebar.`);
   };
 
+  // Filter for the "Removed from model" list.
+  const [removedQuery, setRemovedQuery] = useState('');
+  const removedShown = (merged.removed ?? []).filter((t) => t.name.toLowerCase().includes(removedQuery.trim().toLowerCase()));
+
   const restoreToModel = (ids) => {
     const back = [ids].flat();
     const positions = Object.fromEntries(back.filter((id) => proposal.positions?.[id]).map((id) => [id, proposal.positions[id]]));
@@ -1414,16 +1418,26 @@ export default function App() {
                 Removed from model ({merged.removed.length})
               </summary>
               <p className="muted">Left out of this data model only; the tables and their data are unchanged.</p>
+              <input
+                type="search"
+                placeholder="Search removed tables…"
+                value={removedQuery}
+                onChange={(e) => setRemovedQuery(e.target.value)}
+                aria-label="Search removed tables"
+              />
               <ul>
-                {merged.removed.map((t) => (
+                {!removedShown.length && <li className="muted">No removed tables match "{removedQuery.trim()}".</li>}
+                {removedShown.map((t) => (
                   <li key={t.id}>
                     <span>{t.name}</span>
                     <button className="link" onClick={() => restoreToModel(t.id)}>Restore</button>
                   </li>
                 ))}
               </ul>
-              {merged.removed.length > 1 && (
-                <button className="link" onClick={() => restoreToModel(merged.removed.map((t) => t.id))}>Restore all</button>
+              {removedShown.length > 1 && (
+                <button className="link" onClick={() => restoreToModel(removedShown.map((t) => t.id))}>
+                  {removedShown.length === merged.removed.length ? 'Restore all' : `Restore these ${removedShown.length}`}
+                </button>
               )}
             </details>
           )}
