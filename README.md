@@ -32,8 +32,15 @@ configuration.
 - Tables referenced from outside the selected schema appear as dashed "REF" nodes.
 - **Lines** in the sidebar draws relationships right-angled, curved or
   straight. The choice is remembered in your browser.
+- A table's details panel has a search box above its columns (attributes in
+  the logical view) that filters them by name, business name, data type or
+  comment.
 
 ## Data models and proposed entities
+
+**Open a data model** at the top of the sidebar lists every saved model,
+grouped by source and schema. Choosing one moves the pickers to its schema
+and opens it there, so you don't have to find the schema first.
 
 You can design new tables on top of a schema's ERD and save the result as a
 **data model**:
@@ -81,7 +88,9 @@ You can design new tables on top of a schema's ERD and save the result as a
      **unspecified**, which draws no marker there, or **an arrow**, a plain
      arrowhead that shows direction without cardinality. **No cardinality**
      clears both ends, leaving a plain line; **Arrow →** draws a plain arrow
-     from the first table to the second.
+     from the first table to the second, and **Reverse ⇄** swaps the two ends
+     (an arrow then points the other way, a crow's foot moves to the other
+     table).
    - **Line text**, such as *is classified by*, replaces the text on the line.
      It is always shown, not only when the line is hovered or selected.
    - **Delete relationship** removes a drawn relationship. **Reset to keys**
@@ -117,7 +126,9 @@ You can design new tables on top of a schema's ERD and save the result as a
    (`order_items` → *Order Item*) in the logical and conceptual views, the
    table list and relationship labels; in the conceptual view you can also
    double-click an entity's name to propose one. Clear it to go back to the
-   generated name. The physical view keeps the table names. They
+   generated name. The physical view keeps the table names. A renamed entity
+   also shows its table name in small type under the business name (and in
+   the table list and details panel), for reference. They
    are saved with the data model and never written to the source. For a
    proposed entity the description is also its comment in generated DDL. A ✎
    on the diagram marks an entity with notes (hover it to read them), and the
@@ -138,6 +149,16 @@ You can design new tables on top of a schema's ERD and save the result as a
    and where every table sits on the diagram. **Save**
    stores a new version. Dragging tables or re-running the layout counts as a
    change.
+
+   **Auto-save** (on by default, under the buttons) saves a saved model about
+   two seconds after your last change; the status shows *saving…* and then
+   *auto-saved* with the time. A new model needs one **Save as…** first, to
+   give it a name. Each auto-save gets a new version number, but a run of
+   auto-saves by the same person within 30 minutes is kept as one entry in
+   **History** (marked *auto-saved*). If someone else saved the model after
+   you opened it, auto-save stops and says so instead of overwriting their
+   work. Untick **Auto-save** to save only when you choose; the setting is
+   remembered in your browser.
 
 ### Star schemas
 

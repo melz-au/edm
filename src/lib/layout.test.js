@@ -128,4 +128,6 @@ test('proposed business names replace generated entity names above the physical 
   assert.deepEqual(deriveView(model, 'conceptual', { names }).tables.map((t) => t.label), ['Order Item', 'Customer Order']);
   assert.equal(deriveView(model, 'logical', { names }).relationships[0].label, 'Order Item N:1 Customer Order');
   assert.equal(deriveView(model, 'physical', { names }).tables[1].label, 'orders', 'physical keeps table names');
+  assert.deepEqual(deriveView(model, 'conceptual', { names }).tables.map((t) => t.renamedFrom), [undefined, 'orders'], 'renamed entities keep their table name for reference');
+  assert.equal(deriveView(model, 'physical', { names }).tables[1].renamedFrom, undefined);
 });

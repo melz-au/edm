@@ -57,15 +57,20 @@ function TableNode({ data }) {
             }}
           />
         ) : (
-          <span
-            className="table-node__name"
-            title={data.onRename ? 'Double-click to propose a business name' : undefined}
-            onDoubleClick={data.onRename ? (e) => {
-              e.stopPropagation();
-              setRenaming(true);
-            } : undefined}
-          >
-            {table.label ?? table.name}
+          <span className={`table-node__title${table.renamedFrom ? ' renamed' : ''}`}>
+            <span
+              className="table-node__name"
+              title={data.onRename ? 'Double-click to propose a business name' : undefined}
+              onDoubleClick={data.onRename ? (e) => {
+                e.stopPropagation();
+                setRenaming(true);
+              } : undefined}
+            >
+              {table.label ?? table.name}
+            </span>
+            {table.renamedFrom && (
+              <span className="table-node__orig" title="The table's name in the source">{table.renamedFrom}</span>
+            )}
           </span>
         )}
         {badge && level === 'physical' && <span className="table-node__badge">{badge}</span>}

@@ -158,6 +158,23 @@ export default function App() {
   const [proposal, setProposal] = useState(emptyProposal);
   const [savedModel, setSavedModel] = useState(null);
   const [dirty, setDirty] = useState(false);
+  // Counts edits, so auto-save waits until the edits stop.
+  const [revision, setRevision] = useState(0);
+  const [autosave, setAutosave] = useState(() => {
+    try {
+      return localStorage.getItem('erd.autosave') !== 'off';
+    } catch {
+      return true;
+    }
+  });
+  const chooseAutosave = (on) => {
+    setAutosave(on);
+    try {
+      localStorage.setItem('erd.autosave', on ? 'on' : 'off');
+    } catch {
+      // Storage may be unavailable; the choice still applies now.
+    }
+  };
   // Node positions for the next layout: saved ones, or the current ones while editing.
   const nextPositions = useRef(null);
   // The proposed entity open in the panel editor: { name, isNew, before } (before = state to restore on discard).
@@ -266,6 +283,52 @@ export default function App() {
     setRelEdit(null);
     nextPositions.current = null;
   }, [source, scope]);
+
+  // A saved model chosen from the list of all models opens once its schema is on the canvas.
+  const [pendingModel, setPendingModel] = useState(null);
+  useEffect(() => {
+    if (!pendingModel || source !== pendingModel.source_system || scope !== pendingModel.scope) return;
+    openModel(pendingModel);
+    setPendingModel(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingModel, source, scope]);
+  const [allModels, setAllModels] = useState([]);
+  useEffect(() => {
+    if (!config?.sources.refdata?.available) return;
+    api.allModels().then(setAllModels).catch(() => {});
+  }, [config, savedModel?.id, savedModel?.name]);
+
+  /**
+   * Opens any saved model: the pickers move to its schema, the canvas follows
+   * them (no model is in use any more), and the model opens when it gets there.
+   */
+  const openAnyModel = async (id) => {
+    if (!id || !confirmDiscard()) return;
+    try {
+      const row = await api.model(id);
+      const src = row.source_system;
+      if (!config?.sources[src]?.available) {
+        setError(`${row.name} is a model of ${SOURCES.find((s) => s.id === src)?.label ?? src}, which isn't connected to this app.`);
+        return;
+      }
+      const dot = row.scope.indexOf('.');
+      const cat = src === 'uc' ? row.scope.slice(0, dot) : null;
+      const sch = src === 'uc' ? row.scope.slice(dot + 1) : src === 'lakebase' ? row.scope : null;
+      setError(null);
+      setEditing(null);
+      setSavedModel(null);
+      setDirty(false);
+      setPendingModel(row);
+      // The pickers choose these once their lists load.
+      defaults.current = { catalog: cat ?? defaults.current.catalog, schema: sch ?? defaults.current.schema };
+      if (pickSource !== src) setPickSource(src);
+      else if (src === 'uc' && pickCatalog !== cat) setPickCatalog(cat);
+      else if (sch) setPickSchema(sch);
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
   useEffect(() => {
     setOthers(new Map());
     loadingOthers.current = new Set();
@@ -399,7 +462,10 @@ export default function App() {
   const autoLayout = () => {
     nextPositions.current = null;
     layout();
-    if (savedModel || proposal.tables.length) setDirty(true);
+    if (savedModel || proposal.tables.length) {
+      setDirty(true);
+      setRevision((r) => r + 1);
+    }
   };
 
   const currentPositions = () => Object.fromEntries(rf.getNodes().filter((n) => !isGroupNode(n)).map((n) => [n.id, { ...n.position }]));
@@ -424,6 +490,7 @@ export default function App() {
     nextPositions.current = { positions, keepViewport: true };
     setProposal(next);
     setDirty(true);
+    setRevision((r) => r + 1);
   };
 
   /**
@@ -856,6 +923,7 @@ export default function App() {
     onNodesChange(rest);
     if ((savedModel || proposal.tables.length || proposal.groups?.length) && changes.some((c) => c.type === 'position' && c.dragging === false)) {
       setDirty(true);
+      setRevision((r) => r + 1);
     }
   };
 
@@ -1139,6 +1207,30 @@ export default function App() {
 
       <div className="body" hidden={page !== 'diagram'}>
         <aside className="sidebar">
+          {refdataAvailable && allModels.length > 0 && (
+            <section>
+              <label className="label" htmlFor="open-model">Open a data model</label>
+              <select
+                id="open-model"
+                value={allModels.some((m) => m.id === savedModel?.id) ? savedModel.id : ''}
+                onChange={(e) => openAnyModel(Number(e.target.value))}
+              >
+                <option value="">{pendingModel ? `Opening ${pendingModel.name}…` : 'Choose a saved model…'}</option>
+                {[...new Set(allModels.map((m) => `${m.source_system}|${m.scope}`))].map((key) => {
+                  const [src, sc] = key.split('|');
+                  return (
+                    <optgroup key={key} label={`${SOURCES.find((s) => s.id === src)?.label ?? src} · ${sc}`}>
+                      {allModels.filter((m) => `${m.source_system}|${m.scope}` === key).map((m) => (
+                        <option key={m.id} value={m.id} disabled={!config?.sources[src]?.available}>
+                          {m.name} ({m.entity_count} proposed)
+                        </option>
+                      ))}
+                    </optgroup>
+                  );
+                })}
+              </select>
+            </section>
+          )}
           <section>
             <label className="label">Source</label>
             <div className="segmented">
@@ -1276,11 +1368,16 @@ export default function App() {
               entityCount={proposal.tables.length}
               getContent={modelContent}
               onOpen={openModel}
-              onSaved={(row) => {
+              onSaved={(row, { auto = false, content } = {}) => {
                 setSavedModel(row);
-                setDirty(false);
-                setNotice(`Saved ${row.name} (version ${row.version}).`);
+                // Edits made while the save was on its way are still unsaved.
+                setDirty(Boolean(content) && JSON.stringify(modelContent()) !== JSON.stringify(content));
+                if (!auto) setNotice(`Saved ${row.name} (version ${row.version}).`);
               }}
+              autosave={autosave}
+              onAutosaveChange={chooseAutosave}
+              revision={revision}
+              paused={Boolean(editing)}
               onRestore={restoreVersion}
               onImport={importModel}
               onClose={closeModel}
@@ -1423,6 +1520,7 @@ export default function App() {
                     >
                       <span>
                         {t.label}
+                        {t.renamedFrom && <span className="orig-name" title="The table's name in the source">{t.renamedFrom}</span>}
                         {t.proposed && <span className="tag proposed">proposed</span>}
                         {t.included && <span className="tag">{t.home}</span>}
                       </span>

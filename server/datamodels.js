@@ -5,6 +5,10 @@
 //
 // Saving needs the version the editor started from, so two people editing the
 // same model can't silently overwrite each other's work.
+//
+// Auto-saves still get a new version number, but a run of them by the same
+// person within AUTOSAVE_WINDOW shares one history row (the latest), so the
+// history isn't flooded with a version per edit.
 import * as lakebase from './lakebase.js';
 import * as refdata from './refdata.js';
 import { validateProposal } from '../src/lib/proposals.js';
@@ -13,6 +17,7 @@ const S = lakebase.ident(refdata.SCHEMA);
 const SOURCES = new Set(['uc', 'lakebase', 'demo']);
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
+const AUTOSAVE_WINDOW = '30 minutes';
 
 let ready = null;
 function ensure() {
@@ -44,7 +49,8 @@ function ensure() {
             saved_by    text NOT NULL,
             saved_at    timestamptz NOT NULL DEFAULT now(),
             PRIMARY KEY (model_id, version)
-          )`),
+          );
+          ALTER TABLE ${S}.data_model_version ADD COLUMN IF NOT EXISTS autosaved boolean NOT NULL DEFAULT false`),
       )
       .catch((err) => {
         ready = null;
@@ -69,12 +75,15 @@ const duplicateName = (err, name) =>
 const SUMMARY = `id, name, description, source_system, scope, version, created_by, created_at, updated_by, updated_at,
   jsonb_array_length(content->'tables') AS entity_count`;
 
+/** The models of one schema, or with no source and scope, every model. */
 export async function listModels(source, scope) {
   await ensure();
-  const { rows } = await lakebase.query(
-    `SELECT ${SUMMARY} FROM ${S}.data_model WHERE source_system = $1 AND scope = $2 ORDER BY lower(name)`,
-    [source, scope],
-  );
+  const { rows } = source || scope
+    ? await lakebase.query(
+      `SELECT ${SUMMARY} FROM ${S}.data_model WHERE source_system = $1 AND scope = $2 ORDER BY lower(name)`,
+      [source, scope],
+    )
+    : await lakebase.query(`SELECT ${SUMMARY} FROM ${S}.data_model ORDER BY source_system, lower(scope), lower(name)`);
   return rows;
 }
 
@@ -108,7 +117,7 @@ export async function createModel({ name, description: desc, source, scope, cont
 }
 
 /** Saves a new version. `version` must be the one the editor loaded. */
-export async function saveModel(id, { name, description: desc, content, version }, user) {
+export async function saveModel(id, { name, description: desc, content, version, autosave = false }, user) {
   await ensure();
   const n = checkName(name);
   const c = validateProposal(content);
@@ -132,15 +141,27 @@ export async function saveModel(id, { name, description: desc, content, version 
     } catch (err) {
       throw duplicateName(err, n);
     }
-    await saveVersion(db, row, user);
+    if (autosave) {
+      // Fold into the previous history row when it is this person's recent auto-save.
+      const { rowCount } = await db.query(
+        `UPDATE ${S}.data_model_version
+            SET version = $3, name = $4, description = $5, content = $6, saved_by = $7, saved_at = now()
+          WHERE model_id = $1 AND version = $2 AND autosaved AND lower(saved_by) = lower($7)
+            AND saved_at > now() - interval '${AUTOSAVE_WINDOW}'`,
+        [row.id, row.version - 1, row.version, row.name, row.description, row.content, user],
+      );
+      if (rowCount) return row;
+    }
+    await saveVersion(db, row, user, autosave);
     return row;
   });
 }
 
-function saveVersion(db, row, user) {
+function saveVersion(db, row, user, autosaved = false) {
   return db.query(
-    `INSERT INTO ${S}.data_model_version (model_id, version, name, description, content, saved_by) VALUES ($1, $2, $3, $4, $5, $6)`,
-    [row.id, row.version, row.name, row.description, row.content, user],
+    `INSERT INTO ${S}.data_model_version (model_id, version, name, description, content, saved_by, autosaved)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    [row.id, row.version, row.name, row.description, row.content, user, Boolean(autosaved)],
   );
 }
 
@@ -156,7 +177,7 @@ export async function deleteModel(id, user) {
 export async function listVersions(id) {
   await ensure();
   const { rows } = await lakebase.query(
-    `SELECT version, name, saved_by, saved_at, jsonb_array_length(content->'tables') AS entity_count
+    `SELECT version, name, saved_by, saved_at, autosaved, jsonb_array_length(content->'tables') AS entity_count
      FROM ${S}.data_model_version WHERE model_id = $1 ORDER BY version DESC`,
     [id],
   );

@@ -59,6 +59,11 @@ test('data models: create, list, save with versions, conflicts, delete', { skip:
 
   const list = await datamodels.listModels('lakebase', 'maximo');
   assert.deepEqual(list.map((m) => [m.name, m.entity_count]), [['Service requests', 1]]);
+  const all = await datamodels.listModels();
+  assert.deepEqual(all.map((m) => [m.source_system, m.scope, m.name]), [
+    ['lakebase', 'maximo', 'Service requests'],
+    ['uc', 'main.ops', 'Service requests'],
+  ], 'every model, by source and schema');
 
   const v2 = await datamodels.saveModel(created.id, { name: 'Service requests', content: content(2), version: 1 }, 'b@x.com');
   assert.equal(v2.version, 2);
@@ -79,6 +84,30 @@ test('data models: create, list, save with versions, conflicts, delete', { skip:
   await datamodels.deleteModel(created.id, 'analyst@x.com');
   await assert.rejects(datamodels.getModel(created.id), (err) => err.status === 404);
   assert.deepEqual(await datamodels.listVersions(created.id), [], 'history goes with the model');
+});
+
+test('auto-saves bump the version but share one history row per person', { skip: !enabled }, async () => {
+  const m = await datamodels.createModel({ name: 'Auto', source: 'lakebase', scope: 'maximo', content: content(1) }, 'a@x.com');
+  const save = (version, n, user, autosave = true) =>
+    datamodels.saveModel(m.id, { name: 'Auto', content: content(n), version, autosave }, user);
+  const v2 = await save(1, 2, 'a@x.com');
+  const v3 = await save(2, 3, 'a@x.com');
+  const v4 = await save(3, 4, 'A@x.com');
+  assert.deepEqual([v2.version, v3.version, v4.version], [2, 3, 4], 'each save still moves the version on');
+  let versions = await datamodels.listVersions(m.id);
+  assert.deepEqual(versions.map((v) => [v.version, v.autosaved, v.entity_count]), [[4, true, 4], [1, false, 1]]);
+  // A stale auto-save still conflicts.
+  await assert.rejects(save(3, 9, 'a@x.com'), (err) => err.status === 409);
+  // Someone else's auto-save, or a manual save, starts a new history row.
+  await save(4, 5, 'b@x.com');
+  await save(5, 6, 'b@x.com', false);
+  await save(6, 7, 'b@x.com');
+  versions = await datamodels.listVersions(m.id);
+  assert.deepEqual(versions.map((v) => [v.version, v.saved_by, v.autosaved]), [
+    [7, 'b@x.com', true], [6, 'b@x.com', false], [5, 'b@x.com', true], [4, 'A@x.com', true], [1, 'a@x.com', false],
+  ]);
+  assert.equal((await datamodels.getVersion(m.id, 4)).content.tables.length, 4);
+  await datamodels.deleteModel(m.id, 'a@x.com');
 });
 
 test('generated Postgres DDL runs and creates the keys and comments', { skip: !enabled }, async () => {

@@ -156,6 +156,17 @@ export default function TableDetails({
   onStarChange,
   onStarFix,
 }) {
+  // Filter for the column list; starts empty for each table.
+  const [colQuery, setColQuery] = useState('');
+  const [colQueryFor, setColQueryFor] = useState(table.id);
+  if (colQueryFor !== table.id) {
+    setColQueryFor(table.id);
+    setColQuery('');
+  }
+  const q = colQuery.trim().toLowerCase();
+  const columns = q
+    ? table.columns.filter((c) => [c.name, c.label, c.displayType ?? c.type, c.comment].some((v) => v && String(v).toLowerCase().includes(q)))
+    : table.columns;
   const categorical = new Set(profile?.columns.filter((c) => c.categorical).map((c) => c.name));
   const piiNames = new Set(profile?.columns.filter((c) => c.pii).map((c) => c.name));
   const physical = level === 'physical';
@@ -202,7 +213,10 @@ export default function TableDetails({
             {table.proposed && <span className="tag proposed">proposed</span>}
             {table.included && <span className="tag" title="Added to the data model from another schema">{table.home}</span>}
           </div>
-          <div className="details__subtitle">{table.id}</div>
+          <div className="details__subtitle">
+            {table.renamedFrom && <>Renamed from <code>{table.renamedFrom}</code> · </>}
+            {table.id}
+          </div>
         </div>
         <button className="icon-btn" onClick={onClose} aria-label="Close details">×</button>
       </div>
@@ -246,10 +260,28 @@ export default function TableDetails({
       )}
       {onMetaChange && <MetaSection table={table} meta={meta} onChange={onMetaChange} />}
 
-      <h4>{physical ? 'Columns' : 'Attributes'}</h4>
+      <h4>
+        {physical ? 'Columns' : 'Attributes'}
+        {q && <span className="muted"> · {columns.length} of {table.columns.length}</span>}
+      </h4>
+      {table.columns.length > 0 && (
+        <input
+          type="search"
+          className="details__col-search"
+          placeholder={physical ? 'Search columns…' : 'Search attributes…'}
+          value={colQuery}
+          onChange={(e) => setColQuery(e.target.value)}
+          aria-label={physical ? 'Search columns' : 'Search attributes'}
+        />
+      )}
       <table className="details__columns">
         <tbody>
-          {table.columns.map((c) => (
+          {q && !columns.length && (
+            <tr>
+              <td className="muted small">No {physical ? 'columns' : 'attributes'} match "{colQuery.trim()}".</td>
+            </tr>
+          )}
+          {columns.map((c) => (
             <tr key={c.name} title={[c.comment, !physical && c.name].filter(Boolean).join('\n') || undefined}>
               <td className="keys">
                 {c.pk && <span className="key pk">PK</span>}
