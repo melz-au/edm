@@ -32,6 +32,9 @@ configuration.
 - Tables referenced from outside the selected schema appear as dashed "REF" nodes.
 - **Lines** in the sidebar draws relationships right-angled, curved or
   straight. The choice is remembered in your browser.
+- A table's details panel has a search box above its columns (attributes in
+  the logical view) that filters them by name, business name, data type or
+  comment.
 
 ## Data models and proposed entities
 
