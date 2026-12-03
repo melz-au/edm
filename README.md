@@ -23,6 +23,9 @@ configuration.
   - **Conceptual:** entities and relationships only. Pure junction tables
     (whose primary key is made up of foreign keys to exactly two other tables)
     collapse into many-to-many relationships.
+- A composite primary key's columns are numbered **PK1**, **PK2**… in the
+  order the key is declared (column order when the source doesn't say); a
+  single-column key is just **PK**.
 - Cardinality comes from the keys at every level. A nullable foreign key is an
   optional relationship (○), and a foreign key that is also the child's
   primary key is one-to-one.

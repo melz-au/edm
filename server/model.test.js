@@ -48,3 +48,18 @@ test('buildModelFromPgRows maps constraints', () => {
   assert.equal(m.tables[1].columns[0].fk, true);
   assert.deepEqual(m.relationships[0].to, { table: 's.a', columns: ['id'] });
 });
+
+test('composite primary keys keep their key order (pkSeq)', async () => {
+  const cols = ['line_no', 'note', 'order_id'].map((c) => ({ schema_name: 's', table_name: 'line', relkind: 'r', column_name: c, data_type: 'int', nullable: false }));
+  // Declared as PRIMARY KEY (order_id, line_no): not the column order.
+  const m = buildModelFromPgRows('s', cols, [{ name: 'line_pkey', type: 'p', table_name: 'line', columns: ['order_id', 'line_no'] }]);
+  assert.deepEqual(m.tables[0].columns.map((c) => [c.name, c.pk, c.pkSeq]), [['line_no', true, 2], ['note', false, undefined], ['order_id', true, 1]]);
+
+  const { buildModelFromUcTables } = await import('./unityCatalog.js');
+  const uc = buildModelFromUcTables([{
+    full_name: 'c.s.line', name: 'line', catalog_name: 'c', schema_name: 's',
+    columns: [{ name: 'line_no', position: 0 }, { name: 'order_id', position: 1 }],
+    table_constraints: [{ primary_key_constraint: { name: 'pk', child_columns: ['order_id', 'line_no'] } }],
+  }]);
+  assert.deepEqual(uc.tables[0].columns.map((c) => [c.name, c.pkSeq]), [['line_no', 2], ['order_id', 1]]);
+});

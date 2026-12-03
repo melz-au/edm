@@ -72,9 +72,10 @@ export function buildModelFromUcTables(ucTables) {
   const relationships = [];
 
   for (const t of ucTables) {
-    const pkCols = new Set();
+    // Primary key columns in key order (1-based), for PK1, PK2 on a composite key.
+    const pkCols = new Map();
     for (const c of t.table_constraints ?? []) {
-      for (const col of c.primary_key_constraint?.child_columns ?? []) pkCols.add(col);
+      for (const col of c.primary_key_constraint?.child_columns ?? []) if (!pkCols.has(col)) pkCols.set(col, pkCols.size + 1);
     }
 
     tables.set(t.full_name, {
@@ -92,6 +93,7 @@ export function buildModelFromUcTables(ucTables) {
           nullable: c.nullable !== false,
           comment: c.comment ?? null,
           pk: pkCols.has(c.name),
+          ...(pkCols.has(c.name) && { pkSeq: pkCols.get(c.name) }),
           fk: false,
         })),
     });
