@@ -27,7 +27,7 @@ import Approvals from './pages/Approvals.jsx';
 import Writeback from './pages/Writeback.jsx';
 import UploadCsv from './pages/UploadCsv.jsx';
 import { api, sourceTableName } from './lib/api.js';
-import { NODE_WIDTH, buildGraph, nodeHeight, sideHandles, visibleColumns } from './lib/layout.js';
+import { CONCEPT_HEIGHT, CONCEPT_WIDTH, NODE_WIDTH, buildGraph, nodeHeight, sideHandles, visibleColumns } from './lib/layout.js';
 import { LEVELS, deriveView } from './lib/modelLevels.js';
 import { applyStarFix, checkStarSchema, roleSuggestions, starTemplate, surrogateOf } from './lib/star.js';
 import {
@@ -924,7 +924,9 @@ export default function App() {
       for (const [id, p] of members) rest.push({ id, type: 'position', position: { x: p.x + dx, y: p.y + dy }, dragging: c.dragging });
       if (c.dragging === false) groupDrag.current = null;
     }
-    onNodesChange(rest);
+    // React Flow reports size changes for group boxes on every render; with nothing left
+    // to apply, updating the nodes anyway would render again, forever.
+    if (rest.length) onNodesChange(rest);
     if ((savedModel || proposal.tables.length || proposal.groups?.length) && changes.some((c) => c.type === 'position' && c.dragging === false)) {
       setDirty(true);
       setRevision((r) => r + 1);
@@ -1102,13 +1104,20 @@ export default function App() {
     // Group containers, drawn behind their tables and sized to fit them.
     const byId = new Map(nodes.map((n) => [n.id, n]));
     const groupNodes = [];
+    // A table's size before React Flow has measured it, so a group is about right from the start.
+    const sizeOf = (n) => {
+      if (n.measured?.width && n.measured?.height) return n.measured;
+      if (level === 'conceptual') return { width: CONCEPT_WIDTH, height: CONCEPT_HEIGHT };
+      const shown = visibleColumns(n.data.table, n.data.columnMode).length;
+      return { width: NODE_WIDTH, height: nodeHeight(shown, shown < n.data.table.columns.length && n.data.columnMode !== 'none') };
+    };
     for (const g of proposal.groups ?? []) {
       const members = g.members.map((id) => byId.get(id)).filter(Boolean);
       if (!members.length) continue;
       const x0 = Math.min(...members.map((n) => n.position.x)) - GROUP_PAD;
       const y0 = Math.min(...members.map((n) => n.position.y)) - GROUP_PAD - GROUP_HEADER;
-      const x1 = Math.max(...members.map((n) => n.position.x + (n.measured?.width ?? NODE_WIDTH))) + GROUP_PAD;
-      const y1 = Math.max(...members.map((n) => n.position.y + (n.measured?.height ?? 120))) + GROUP_PAD;
+      const x1 = Math.max(...members.map((n) => n.position.x + sizeOf(n).width)) + GROUP_PAD;
+      const y1 = Math.max(...members.map((n) => n.position.y + sizeOf(n).height)) + GROUP_PAD;
       groupNodes.push({
         id: `group:${g.id}`,
         type: 'erdGroup',
