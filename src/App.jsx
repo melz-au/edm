@@ -158,6 +158,23 @@ export default function App() {
   const [proposal, setProposal] = useState(emptyProposal);
   const [savedModel, setSavedModel] = useState(null);
   const [dirty, setDirty] = useState(false);
+  // Counts edits, so auto-save waits until the edits stop.
+  const [revision, setRevision] = useState(0);
+  const [autosave, setAutosave] = useState(() => {
+    try {
+      return localStorage.getItem('erd.autosave') !== 'off';
+    } catch {
+      return true;
+    }
+  });
+  const chooseAutosave = (on) => {
+    setAutosave(on);
+    try {
+      localStorage.setItem('erd.autosave', on ? 'on' : 'off');
+    } catch {
+      // Storage may be unavailable; the choice still applies now.
+    }
+  };
   // Node positions for the next layout: saved ones, or the current ones while editing.
   const nextPositions = useRef(null);
   // The proposed entity open in the panel editor: { name, isNew, before } (before = state to restore on discard).
@@ -399,7 +416,10 @@ export default function App() {
   const autoLayout = () => {
     nextPositions.current = null;
     layout();
-    if (savedModel || proposal.tables.length) setDirty(true);
+    if (savedModel || proposal.tables.length) {
+      setDirty(true);
+      setRevision((r) => r + 1);
+    }
   };
 
   const currentPositions = () => Object.fromEntries(rf.getNodes().filter((n) => !isGroupNode(n)).map((n) => [n.id, { ...n.position }]));
@@ -424,6 +444,7 @@ export default function App() {
     nextPositions.current = { positions, keepViewport: true };
     setProposal(next);
     setDirty(true);
+    setRevision((r) => r + 1);
   };
 
   /**
@@ -856,6 +877,7 @@ export default function App() {
     onNodesChange(rest);
     if ((savedModel || proposal.tables.length || proposal.groups?.length) && changes.some((c) => c.type === 'position' && c.dragging === false)) {
       setDirty(true);
+      setRevision((r) => r + 1);
     }
   };
 
@@ -1276,11 +1298,16 @@ export default function App() {
               entityCount={proposal.tables.length}
               getContent={modelContent}
               onOpen={openModel}
-              onSaved={(row) => {
+              onSaved={(row, { auto = false, content } = {}) => {
                 setSavedModel(row);
-                setDirty(false);
-                setNotice(`Saved ${row.name} (version ${row.version}).`);
+                // Edits made while the save was on its way are still unsaved.
+                setDirty(Boolean(content) && JSON.stringify(modelContent()) !== JSON.stringify(content));
+                if (!auto) setNotice(`Saved ${row.name} (version ${row.version}).`);
               }}
+              autosave={autosave}
+              onAutosaveChange={chooseAutosave}
+              revision={revision}
+              paused={Boolean(editing)}
               onRestore={restoreVersion}
               onImport={importModel}
               onClose={closeModel}

@@ -3,6 +3,9 @@ import Modal from './Modal.jsx';
 import { api } from '../lib/api.js';
 
 const when = (t) => new Date(t).toLocaleString();
+const clock = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+// How long auto-save waits after the last edit.
+const AUTOSAVE_DELAY = 2000;
 
 function SaveAsDialog({ initial, onSave, onClose }) {
   const [name, setName] = useState(initial.name);
@@ -72,7 +75,11 @@ function HistoryDialog({ model, onRestore, onClose }) {
           <tbody>
             {versions.map((v) => (
               <tr key={v.version}>
-                <td>v{v.version}{v.version === model.version && <span className="tag ok">current</span>}</td>
+                <td>
+                  v{v.version}
+                  {v.version === model.version && <span className="tag ok">current</span>}
+                  {v.autosaved && <span className="tag" title="Auto-saves in a row are kept as one version">auto-saved</span>}
+                </td>
                 <td>{when(v.saved_at)}</td>
                 <td>{v.saved_by}</td>
                 <td className="num">{v.entity_count}</td>
@@ -113,6 +120,10 @@ export default function ModelPanel({
   onGenerateDdl,
   onImport,
   confirmDiscard,
+  autosave,
+  onAutosaveChange,
+  revision,
+  paused,
 }) {
   const [models, setModels] = useState([]);
   const importRef = useRef(null);
@@ -121,6 +132,13 @@ export default function ModelPanel({
   const [error, setError] = useState(null);
   const [imported, setImported] = useState(null); // { ok, message, name, description } of the last import
   const [saveAsInitial, setSaveAsInitial] = useState(null);
+  // Auto-save: when the last one ran, and why it stopped (e.g. someone else saved).
+  const [autoSavedAt, setAutoSavedAt] = useState(null);
+  const [autoBlocked, setAutoBlocked] = useState(null);
+  useEffect(() => {
+    setAutoSavedAt(null);
+    setAutoBlocked(null);
+  }, [saved?.id]);
 
   const refresh = useCallback(() => {
     if (!canSave || !scope) return setModels([]);
@@ -141,25 +159,38 @@ export default function ModelPanel({
     }
   };
 
-  const save = async () => {
+  const save = async ({ auto = false } = {}) => {
     if (!saved) return setDialog('saveAs');
     setBusy(true);
-    setError(null);
+    if (!auto) setError(null);
+    const content = getContent();
     try {
       const row = await api.saveModel(saved.id, {
         name: saved.name,
         description: saved.description,
-        content: getContent(),
+        content,
         version: saved.version,
+        autosave: auto,
       });
-      onSaved(row);
+      onSaved(row, { auto, content });
+      if (auto) setAutoSavedAt(Date.now());
+      else setAutoBlocked(null);
       refresh();
     } catch (err) {
-      setError(err.message);
+      if (auto) setAutoBlocked(err.message);
+      else setError(err.message);
     } finally {
       setBusy(false);
     }
   };
+
+  // Saves a saved model a moment after the edits stop.
+  useEffect(() => {
+    if (!autosave || !canSave || !saved || !dirty || busy || paused || autoBlocked) return;
+    const timer = setTimeout(() => save({ auto: true }), AUTOSAVE_DELAY);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autosave, canSave, saved?.id, saved?.version, dirty, revision, busy, paused, autoBlocked]);
 
   const saveAs = async ({ name, description }) => {
     const row = await api.createModel({ name, description, source, scope, content: getContent() });
@@ -236,7 +267,11 @@ export default function ModelPanel({
         ) : (
           <span className="muted">Not saved</span>
         )}
-        {dirty && <span className="tag warn">unsaved changes</span>}
+        {dirty && !(autosave && saved && !autoBlocked) && <span className="tag warn">unsaved changes</span>}
+        {saved && autosave && !autoBlocked && (busy || dirty) && <span className="tag">saving…</span>}
+        {saved && autosave && !autoBlocked && !busy && !dirty && autoSavedAt && (
+          <span className="tag ok" title="Saved automatically">auto-saved {clock(autoSavedAt)}</span>
+        )}
         <div className="muted">
           {entityCount} proposed entit{entityCount === 1 ? 'y' : 'ies'}
           {saved && ` · saved by ${saved.updated_by}, ${when(saved.updated_at)}`}
@@ -245,7 +280,7 @@ export default function ModelPanel({
       <div className="model-panel__actions">
         <button className="btn small primary" onClick={onAddEntity}>+ Propose entity</button>
         {canSave && (
-          <button className="btn small" disabled={busy || (saved && !dirty)} onClick={save}>
+          <button className="btn small" disabled={busy || (saved && !dirty)} onClick={() => save()}>
             {busy ? 'Saving…' : 'Save'}
           </button>
         )}
@@ -268,6 +303,18 @@ export default function ModelPanel({
         {saved && <button className="link" onClick={() => setDialog('history')}>History</button>}
         {canDelete && <button className="link danger" onClick={remove}>Delete</button>}
       </div>
+      {canSave && (
+        <label className="check small" title="Save a saved model automatically a moment after each change">
+          <input type="checkbox" checked={autosave} onChange={(e) => onAutosaveChange(e.target.checked)} />
+          Auto-save{!saved && autosave ? ' (after the first Save as…)' : ''}
+        </label>
+      )}
+      {autoBlocked && (
+        <div className="error inline">
+          Auto-save stopped: {autoBlocked}{' '}
+          <button className="link" onClick={() => setAutoBlocked(null)}>Try again</button>
+        </div>
+      )}
       {!canSave && (
         <div className="muted small">Saving data models needs a Lakebase database connected to this app; you can still export them as JSON.</div>
       )}

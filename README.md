@@ -139,6 +139,16 @@ You can design new tables on top of a schema's ERD and save the result as a
    stores a new version. Dragging tables or re-running the layout counts as a
    change.
 
+   **Auto-save** (on by default, under the buttons) saves a saved model about
+   two seconds after your last change; the status shows *saving…* and then
+   *auto-saved* with the time. A new model needs one **Save as…** first, to
+   give it a name. Each auto-save gets a new version number, but a run of
+   auto-saves by the same person within 30 minutes is kept as one entry in
+   **History** (marked *auto-saved*). If someone else saved the model after
+   you opened it, auto-save stops and says so instead of overwriting their
+   work. Untick **Auto-save** to save only when you choose; the setting is
+   remembered in your browser.
+
 ### Star schemas
 
 A data model can also describe a star schema. Annotations are saved with the
