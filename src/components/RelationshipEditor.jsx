@@ -90,6 +90,14 @@ export default function RelationshipEditor({ rel, fromLabel, toLabel, position, 
             >
               Arrow →
             </button>
+            <button
+              className="btn small"
+              disabled={current.fromEnd === current.toEnd}
+              title="Swap the two ends: an arrow points the other way, a crow's foot moves to the other table"
+              onClick={() => set({ fromEnd: current.toEnd, toEnd: current.fromEnd })}
+            >
+              Reverse ⇄
+            </button>
             {rel.drawn ? (
               <button className="btn small danger" onClick={onClear}>Delete relationship</button>
             ) : (

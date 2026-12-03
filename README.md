@@ -81,7 +81,9 @@ You can design new tables on top of a schema's ERD and save the result as a
      **unspecified**, which draws no marker there, or **an arrow**, a plain
      arrowhead that shows direction without cardinality. **No cardinality**
      clears both ends, leaving a plain line; **Arrow →** draws a plain arrow
-     from the first table to the second.
+     from the first table to the second, and **Reverse ⇄** swaps the two ends
+     (an arrow then points the other way, a crow's foot moves to the other
+     table).
    - **Line text**, such as *is classified by*, replaces the text on the line.
      It is always shown, not only when the line is hovered or selected.
    - **Delete relationship** removes a drawn relationship. **Reset to keys**
