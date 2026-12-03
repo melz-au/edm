@@ -35,6 +35,10 @@ configuration.
 
 ## Data models and proposed entities
 
+**Open a data model** at the top of the sidebar lists every saved model,
+grouped by source and schema. Choosing one moves the pickers to its schema
+and opens it there, so you don't have to find the schema first.
+
 You can design new tables on top of a schema's ERD and save the result as a
 **data model**:
 

@@ -420,8 +420,9 @@ const modelId = (req) => {
   return id;
 };
 
+// With source and scope: that schema's models. Without either: every model.
 app.get('/api/models', wrap(async (req, res) => {
-  required(req, 'source', 'scope');
+  if (req.query.source || req.query.scope) required(req, 'source', 'scope');
   res.json(await datamodels.listModels(req.query.source, req.query.scope));
 }));
 

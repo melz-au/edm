@@ -55,6 +55,7 @@ export const api = {
 
   // Saved data models. `scope` as scopeName() in proposals.js.
   models: (source, scope) => get('models', { source, scope }),
+  allModels: () => get('models'),
   model: (id) => get(`models/${id}`),
   createModel: (model) => post('models', model),
   saveModel: (id, model) => request('PUT', `models/${id}`, {}, model),

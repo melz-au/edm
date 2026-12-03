@@ -59,6 +59,11 @@ test('data models: create, list, save with versions, conflicts, delete', { skip:
 
   const list = await datamodels.listModels('lakebase', 'maximo');
   assert.deepEqual(list.map((m) => [m.name, m.entity_count]), [['Service requests', 1]]);
+  const all = await datamodels.listModels();
+  assert.deepEqual(all.map((m) => [m.source_system, m.scope, m.name]), [
+    ['lakebase', 'maximo', 'Service requests'],
+    ['uc', 'main.ops', 'Service requests'],
+  ], 'every model, by source and schema');
 
   const v2 = await datamodels.saveModel(created.id, { name: 'Service requests', content: content(2), version: 1 }, 'b@x.com');
   assert.equal(v2.version, 2);

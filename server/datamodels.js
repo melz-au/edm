@@ -75,12 +75,15 @@ const duplicateName = (err, name) =>
 const SUMMARY = `id, name, description, source_system, scope, version, created_by, created_at, updated_by, updated_at,
   jsonb_array_length(content->'tables') AS entity_count`;
 
+/** The models of one schema, or with no source and scope, every model. */
 export async function listModels(source, scope) {
   await ensure();
-  const { rows } = await lakebase.query(
-    `SELECT ${SUMMARY} FROM ${S}.data_model WHERE source_system = $1 AND scope = $2 ORDER BY lower(name)`,
-    [source, scope],
-  );
+  const { rows } = source || scope
+    ? await lakebase.query(
+      `SELECT ${SUMMARY} FROM ${S}.data_model WHERE source_system = $1 AND scope = $2 ORDER BY lower(name)`,
+      [source, scope],
+    )
+    : await lakebase.query(`SELECT ${SUMMARY} FROM ${S}.data_model ORDER BY source_system, lower(scope), lower(name)`);
   return rows;
 }
 
