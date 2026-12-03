@@ -202,7 +202,10 @@ export default function TableDetails({
             {table.proposed && <span className="tag proposed">proposed</span>}
             {table.included && <span className="tag" title="Added to the data model from another schema">{table.home}</span>}
           </div>
-          <div className="details__subtitle">{table.id}</div>
+          <div className="details__subtitle">
+            {table.renamedFrom && <>Renamed from <code>{table.renamedFrom}</code> · </>}
+            {table.id}
+          </div>
         </div>
         <button className="icon-btn" onClick={onClose} aria-label="Close details">×</button>
       </div>

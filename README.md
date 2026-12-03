@@ -123,7 +123,9 @@ You can design new tables on top of a schema's ERD and save the result as a
    (`order_items` → *Order Item*) in the logical and conceptual views, the
    table list and relationship labels; in the conceptual view you can also
    double-click an entity's name to propose one. Clear it to go back to the
-   generated name. The physical view keeps the table names. They
+   generated name. The physical view keeps the table names. A renamed entity
+   also shows its table name in small type under the business name (and in
+   the table list and details panel), for reference. They
    are saved with the data model and never written to the source. For a
    proposed entity the description is also its comment in generated DDL. A ✎
    on the diagram marks an entity with notes (hover it to read them), and the

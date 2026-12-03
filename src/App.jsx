@@ -1520,6 +1520,7 @@ export default function App() {
                     >
                       <span>
                         {t.label}
+                        {t.renamedFrom && <span className="orig-name" title="The table's name in the source">{t.renamedFrom}</span>}
                         {t.proposed && <span className="tag proposed">proposed</span>}
                         {t.included && <span className="tag">{t.home}</span>}
                       </span>

@@ -143,6 +143,8 @@ export function deriveView(model, level = 'physical', { names } = {}) {
   const tables = model.tables.map((t) => ({
     ...t,
     label: level === 'physical' ? t.name : names?.get(t.id) || entityName(t.name),
+    // The table name behind a business name, shown alongside it for reference.
+    renamedFrom: level !== 'physical' && names?.get(t.id) ? t.name : undefined,
     columns: t.columns.map((c) => ({
       ...c,
       label: level === 'physical' ? c.name : attributeName(c.name),
