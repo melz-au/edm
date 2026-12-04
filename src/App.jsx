@@ -22,6 +22,8 @@ import StarPanel from './components/StarPanel.jsx';
 import DdlDialog from './components/DdlDialog.jsx';
 import RelationshipEditor from './components/RelationshipEditor.jsx';
 import GroupEditor from './components/GroupEditor.jsx';
+import DtsxDialog from './components/DtsxDialog.jsx';
+import { applyDtsxProposal } from './lib/dtsx.js';
 import ReferenceData from './pages/ReferenceData.jsx';
 import Approvals from './pages/Approvals.jsx';
 import Writeback from './pages/Writeback.jsx';
@@ -1396,6 +1398,7 @@ export default function App() {
               onClose={closeModel}
               onAddEntity={() => (editing ? setNotice('Finish or cancel the entity you are editing first.') : startNewEntity())}
               onGenerateDdl={() => setDialog({ type: 'ddl', only: null })}
+              onImportDtsx={() => (editing ? setNotice('Finish or cancel the entity you are editing first.') : setDialog({ type: 'dtsx' }))}
               confirmDiscard={confirmDiscard}
             />
           )}
@@ -1821,6 +1824,26 @@ export default function App() {
             setMappingsVersion((v) => v + 1);
           }}
           onSubmitted={submitted}
+        />
+      )}
+      {dialog?.type === 'dtsx' && (
+        <DtsxDialog
+          source={source}
+          scope={scope}
+          model={merged.model}
+          proposal={proposal}
+          onClose={() => setDialog(null)}
+          onApply={(review, picked) => {
+            try {
+              editProposal(applyDtsxProposal(proposal, scope, review, picked));
+              // Existing tables stay put; zoom out to show the new ones placed beside them.
+              nextPositions.current = { positions: currentPositions() };
+              setDialog(null);
+              setNotice(`Added ${picked.entities.size} entities and ${picked.relationships.size} relationships from ${review.package ?? 'the package'}. Review them, then save the model.`);
+            } catch (err) {
+              setNotice(`Could not add them: ${err.message}`);
+            }
+          }}
         />
       )}
       {dialog?.type === 'ddl' && (

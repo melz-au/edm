@@ -855,3 +855,13 @@ input.invalid { border-color: #f04438 !important; background: #fffbfa; }
 .sample-section__table th { position: sticky; top: 0; background: var(--bg); font-weight: 600; }
 .sample-section__table th .key { margin-left: 4px; }
 .sample-section__table td.null { color: var(--muted); font-style: italic; }
+
+/* SSIS import review */
+.dtsx-review h4 { margin: 14px 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.dtsx-review__list { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; }
+.dtsx-review__list li { padding: 6px 10px; border-bottom: 1px solid var(--border); }
+.dtsx-review__list li:last-child { border-bottom: 0; }
+.dtsx-review__list label { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; }
+.dtsx-review__list label .tag { margin-left: 4px; }
+.dtsx-review__origin { margin: 2px 0 0 22px; }
+.dtsx-review__notes { margin: 0; padding-left: 18px; color: var(--muted); }

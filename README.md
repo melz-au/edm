@@ -170,6 +170,35 @@ You can design new tables on top of a schema's ERD and save the result as a
    work. Untick **Auto-save** to save only when you choose; the setting is
    remembered in your browser.
 
+### Import from an SSIS package (.dtsx)
+
+**Import SSIS (.dtsx)** in the **Data model** panel reads an SSIS package and
+proposes the entities and relationships it implies. The file is read in your
+browser; nothing is uploaded. It looks at:
+
+- **Data flows:** OLE DB and ADO.NET sources and destinations (a table, or a
+  SQL command whose select list is traced back to its tables), with their
+  columns and SSIS data types, and **Lookups** (the reference table, its join
+  columns and the columns copied into the flow).
+- **SQL** in Execute SQL tasks and in source and lookup commands:
+  `CREATE TABLE` (columns, primary and foreign keys) and `JOIN ... ON a.x = b.y`.
+
+Relationships come from foreign keys, from Lookups (a destination column filled
+from a lookup's reference column refers to that table; otherwise the lookup's
+join columns are used) and from SQL joins (a join on several columns becomes one
+relationship). A table without a declared key gets one when exactly one column
+is named like it (`id`, `<table>_id`, `<table>Key`, `<table>Num`...). Types are
+converted for the source: Postgres for Lakebase, Spark SQL for Unity Catalog.
+
+A review dialog lists what was found and where in the package it came from.
+Tick the entities and relationships to add. Tables already in the schema are
+reused rather than proposed again. A relationship from a new entity becomes a
+foreign key on its column; one from an existing table, or to a column the target
+doesn't have, is added as a drawn many-to-one relationship. Merge joins, tables
+named in variables and file sources aren't analysed; the dialog notes them.
+
+Try it with `sample-data/ssis/LoadWorkOrders.dtsx`.
+
 ### Star schemas
 
 A data model can also describe a star schema. Annotations are saved with the

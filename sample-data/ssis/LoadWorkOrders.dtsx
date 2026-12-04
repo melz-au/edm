@@ -1,0 +1,169 @@
+<?xml version="1.0"?>
+<DTS:Executable xmlns:DTS="www.microsoft.com/SqlServer/Dts"
+  DTS:refId="Package"
+  DTS:CreationName="Microsoft.Package"
+  DTS:ExecutableType="Microsoft.Package"
+  DTS:ObjectName="LoadWorkOrders"
+  DTS:Description="Sample SSIS package for ERD Explorer: loads the work order fact for a (fictional) water utility">
+  <DTS:ConnectionManagers>
+    <DTS:ConnectionManager DTS:refId="Package.ConnectionManagers[Maximo]" DTS:CreationName="OLEDB" DTS:ObjectName="Maximo">
+      <DTS:ObjectData>
+        <DTS:ConnectionManager DTS:ConnectionString="Data Source=maximo-db;Initial Catalog=MAXIMO;Provider=SQLNCLI11.1;Integrated Security=SSPI;" />
+      </DTS:ObjectData>
+    </DTS:ConnectionManager>
+    <DTS:ConnectionManager DTS:refId="Package.ConnectionManagers[Warehouse]" DTS:CreationName="OLEDB" DTS:ObjectName="Warehouse">
+      <DTS:ObjectData>
+        <DTS:ConnectionManager DTS:ConnectionString="Data Source=dw-db;Initial Catalog=WaterDW;Provider=SQLNCLI11.1;Integrated Security=SSPI;" />
+      </DTS:ObjectData>
+    </DTS:ConnectionManager>
+  </DTS:ConnectionManagers>
+  <DTS:Executables>
+    <DTS:Executable DTS:refId="Package\Create dimensions" DTS:CreationName="Microsoft.ExecuteSQLTask" DTS:ExecutableType="Microsoft.ExecuteSQLTask" DTS:ObjectName="Create dimensions">
+      <DTS:ObjectData>
+        <SQLTask:SqlTaskData xmlns:SQLTask="www.microsoft.com/sqlserver/dts/tasks/sqltask"
+          SQLTask:Connection="{Warehouse}"
+          SQLTask:SqlStatementSource="IF OBJECT_ID('dbo.DimSite') IS NULL
+CREATE TABLE dbo.DimSite (
+  SiteKey int IDENTITY(1,1) NOT NULL,
+  SiteCode nvarchar(10) NOT NULL,
+  SiteName nvarchar(100) NULL,
+  CONSTRAINT PK_DimSite PRIMARY KEY (SiteKey)
+);
+IF OBJECT_ID('dbo.DimAsset') IS NULL
+CREATE TABLE dbo.DimAsset (
+  AssetKey int IDENTITY(1,1) NOT NULL PRIMARY KEY,
+  AssetNum nvarchar(30) NOT NULL,
+  Description nvarchar(200) NULL,
+  SiteKey int NULL REFERENCES dbo.DimSite (SiteKey),
+  InstallDate date NULL,
+  IsCritical bit NOT NULL
+);" />
+      </DTS:ObjectData>
+    </DTS:Executable>
+    <DTS:Executable DTS:refId="Package\Load FactWorkOrder" DTS:CreationName="Microsoft.Pipeline" DTS:ExecutableType="Microsoft.Pipeline" DTS:ObjectName="Load FactWorkOrder">
+      <DTS:ObjectData>
+        <pipeline version="1">
+          <components>
+            <component refId="Package\Load FactWorkOrder\Work orders" componentClassID="Microsoft.OLEDBSource" name="Work orders">
+              <properties>
+                <property name="SqlCommand">SELECT w.WONUM, w.ASSETNUM, w.SITEID, w.REPORTDATE, w.ACTLABCOST
+FROM dbo.WORKORDER w
+JOIN dbo.ASSET a ON a.ASSETNUM = w.ASSETNUM AND a.SITEID = w.SITEID
+WHERE w.ISTASK = 0</property>
+                <property name="AccessMode">2</property>
+              </properties>
+              <connections>
+                <connection refId="Package\Load FactWorkOrder\Work orders.Connections[OleDbConnection]" connectionManagerRefId="Package.ConnectionManagers[Maximo]" name="OleDbConnection" />
+              </connections>
+              <outputs>
+                <output refId="Package\Load FactWorkOrder\Work orders.Outputs[OLE DB Source Output]" name="OLE DB Source Output">
+                  <outputColumns>
+                    <outputColumn refId="Package\Load FactWorkOrder\Work orders.Outputs[OLE DB Source Output].Columns[WONUM]" dataType="wstr" length="25" externalMetadataColumnId="Package\Load FactWorkOrder\Work orders.Outputs[OLE DB Source Output].ExternalColumns[WONUM]" lineageId="Package\Load FactWorkOrder\Work orders.Outputs[OLE DB Source Output].Columns[WONUM]" name="WONUM" />
+                    <outputColumn refId="Package\Load FactWorkOrder\Work orders.Outputs[OLE DB Source Output].Columns[ASSETNUM]" dataType="wstr" length="30" lineageId="Package\Load FactWorkOrder\Work orders.Outputs[OLE DB Source Output].Columns[ASSETNUM]" name="ASSETNUM" />
+                    <outputColumn refId="Package\Load FactWorkOrder\Work orders.Outputs[OLE DB Source Output].Columns[SITEID]" dataType="wstr" length="8" lineageId="Package\Load FactWorkOrder\Work orders.Outputs[OLE DB Source Output].Columns[SITEID]" name="SITEID" />
+                    <outputColumn refId="Package\Load FactWorkOrder\Work orders.Outputs[OLE DB Source Output].Columns[REPORTDATE]" dataType="dbTimeStamp" lineageId="Package\Load FactWorkOrder\Work orders.Outputs[OLE DB Source Output].Columns[REPORTDATE]" name="REPORTDATE" />
+                    <outputColumn refId="Package\Load FactWorkOrder\Work orders.Outputs[OLE DB Source Output].Columns[ACTLABCOST]" dataType="numeric" precision="18" scale="2" lineageId="Package\Load FactWorkOrder\Work orders.Outputs[OLE DB Source Output].Columns[ACTLABCOST]" name="ACTLABCOST" />
+                  </outputColumns>
+                  <externalMetadataColumns isUsed="True">
+                    <externalMetadataColumn refId="Package\Load FactWorkOrder\Work orders.Outputs[OLE DB Source Output].ExternalColumns[WONUM]" dataType="wstr" length="25" name="WONUM" />
+                  </externalMetadataColumns>
+                </output>
+                <output refId="Package\Load FactWorkOrder\Work orders.Outputs[OLE DB Source Error Output]" isErrorOut="true" name="OLE DB Source Error Output">
+                  <outputColumns>
+                    <outputColumn refId="Package\Load FactWorkOrder\Work orders.Outputs[OLE DB Source Error Output].Columns[ErrorCode]" dataType="i4" lineageId="Package\Load FactWorkOrder\Work orders.Outputs[OLE DB Source Error Output].Columns[ErrorCode]" name="ErrorCode" />
+                  </outputColumns>
+                </output>
+              </outputs>
+            </component>
+            <component refId="Package\Load FactWorkOrder\Lookup asset" componentClassID="Microsoft.Lookup" name="Lookup asset">
+              <properties>
+                <property name="SqlCommand">SELECT AssetKey, AssetNum FROM dbo.DimAsset</property>
+              </properties>
+              <inputs>
+                <input refId="Package\Load FactWorkOrder\Lookup asset.Inputs[Lookup Input]" name="Lookup Input">
+                  <inputColumns>
+                    <inputColumn refId="Package\Load FactWorkOrder\Lookup asset.Inputs[Lookup Input].Columns[ASSETNUM]" cachedDataType="wstr" cachedLength="30" cachedName="ASSETNUM" lineageId="Package\Load FactWorkOrder\Work orders.Outputs[OLE DB Source Output].Columns[ASSETNUM]">
+                      <properties>
+                        <property name="JoinToReferenceColumn">AssetNum</property>
+                        <property name="CopyFromReferenceColumn"></property>
+                      </properties>
+                    </inputColumn>
+                  </inputColumns>
+                </input>
+              </inputs>
+              <outputs>
+                <output refId="Package\Load FactWorkOrder\Lookup asset.Outputs[Lookup Match Output]" name="Lookup Match Output">
+                  <outputColumns>
+                    <outputColumn refId="Package\Load FactWorkOrder\Lookup asset.Outputs[Lookup Match Output].Columns[AssetKey]" dataType="i4" lineageId="Package\Load FactWorkOrder\Lookup asset.Outputs[Lookup Match Output].Columns[AssetKey]" name="AssetKey">
+                      <properties>
+                        <property name="CopyFromReferenceColumn">AssetKey</property>
+                      </properties>
+                    </outputColumn>
+                  </outputColumns>
+                </output>
+              </outputs>
+            </component>
+            <component refId="Package\Load FactWorkOrder\Lookup date" componentClassID="Microsoft.Lookup" name="Lookup date">
+              <properties>
+                <property name="SqlCommand">select DateKey, FullDate from [dbo].[DimDate]</property>
+              </properties>
+              <inputs>
+                <input refId="Package\Load FactWorkOrder\Lookup date.Inputs[Lookup Input]" name="Lookup Input">
+                  <inputColumns>
+                    <inputColumn refId="Package\Load FactWorkOrder\Lookup date.Inputs[Lookup Input].Columns[REPORTDATE]" cachedDataType="dbTimeStamp" cachedName="REPORTDATE" lineageId="Package\Load FactWorkOrder\Work orders.Outputs[OLE DB Source Output].Columns[REPORTDATE]">
+                      <properties>
+                        <property name="JoinToReferenceColumn">FullDate</property>
+                      </properties>
+                    </inputColumn>
+                  </inputColumns>
+                </input>
+              </inputs>
+              <outputs>
+                <output refId="Package\Load FactWorkOrder\Lookup date.Outputs[Lookup Match Output]" name="Lookup Match Output">
+                  <outputColumns>
+                    <outputColumn refId="Package\Load FactWorkOrder\Lookup date.Outputs[Lookup Match Output].Columns[DateKey]" dataType="i4" lineageId="Package\Load FactWorkOrder\Lookup date.Outputs[Lookup Match Output].Columns[DateKey]" name="DateKey">
+                      <properties>
+                        <property name="CopyFromReferenceColumn">DateKey</property>
+                      </properties>
+                    </outputColumn>
+                  </outputColumns>
+                </output>
+              </outputs>
+            </component>
+            <component refId="Package\Load FactWorkOrder\FactWorkOrder" componentClassID="Microsoft.OLEDBDestination" name="FactWorkOrder">
+              <properties>
+                <property name="OpenRowset">[dbo].[FactWorkOrder]</property>
+                <property name="AccessMode">3</property>
+              </properties>
+              <connections>
+                <connection refId="Package\Load FactWorkOrder\FactWorkOrder.Connections[OleDbConnection]" connectionManagerRefId="Package.ConnectionManagers[Warehouse]" name="OleDbConnection" />
+              </connections>
+              <inputs>
+                <input refId="Package\Load FactWorkOrder\FactWorkOrder.Inputs[OLE DB Destination Input]" name="OLE DB Destination Input">
+                  <inputColumns>
+                    <inputColumn refId="Package\Load FactWorkOrder\FactWorkOrder.Inputs[OLE DB Destination Input].Columns[WONUM]" cachedDataType="wstr" cachedLength="25" cachedName="WONUM" externalMetadataColumnId="Package\Load FactWorkOrder\FactWorkOrder.Inputs[OLE DB Destination Input].ExternalColumns[WorkOrderNumber]" lineageId="Package\Load FactWorkOrder\Work orders.Outputs[OLE DB Source Output].Columns[WONUM]" />
+                    <inputColumn refId="Package\Load FactWorkOrder\FactWorkOrder.Inputs[OLE DB Destination Input].Columns[AssetKey]" cachedDataType="i4" cachedName="AssetKey" externalMetadataColumnId="Package\Load FactWorkOrder\FactWorkOrder.Inputs[OLE DB Destination Input].ExternalColumns[AssetKey]" lineageId="Package\Load FactWorkOrder\Lookup asset.Outputs[Lookup Match Output].Columns[AssetKey]" />
+                    <inputColumn refId="Package\Load FactWorkOrder\FactWorkOrder.Inputs[OLE DB Destination Input].Columns[DateKey]" cachedDataType="i4" cachedName="DateKey" externalMetadataColumnId="Package\Load FactWorkOrder\FactWorkOrder.Inputs[OLE DB Destination Input].ExternalColumns[ReportDateKey]" lineageId="Package\Load FactWorkOrder\Lookup date.Outputs[Lookup Match Output].Columns[DateKey]" />
+                    <inputColumn refId="Package\Load FactWorkOrder\FactWorkOrder.Inputs[OLE DB Destination Input].Columns[ACTLABCOST]" cachedDataType="numeric" cachedPrecision="18" cachedScale="2" cachedName="ACTLABCOST" externalMetadataColumnId="Package\Load FactWorkOrder\FactWorkOrder.Inputs[OLE DB Destination Input].ExternalColumns[LabourCost]" lineageId="Package\Load FactWorkOrder\Work orders.Outputs[OLE DB Source Output].Columns[ACTLABCOST]" />
+                  </inputColumns>
+                  <externalMetadataColumns isUsed="True">
+                    <externalMetadataColumn refId="Package\Load FactWorkOrder\FactWorkOrder.Inputs[OLE DB Destination Input].ExternalColumns[WorkOrderKey]" dataType="i4" name="WorkOrderKey" />
+                    <externalMetadataColumn refId="Package\Load FactWorkOrder\FactWorkOrder.Inputs[OLE DB Destination Input].ExternalColumns[WorkOrderNumber]" dataType="wstr" length="25" name="WorkOrderNumber" />
+                    <externalMetadataColumn refId="Package\Load FactWorkOrder\FactWorkOrder.Inputs[OLE DB Destination Input].ExternalColumns[AssetKey]" dataType="i4" name="AssetKey" />
+                    <externalMetadataColumn refId="Package\Load FactWorkOrder\FactWorkOrder.Inputs[OLE DB Destination Input].ExternalColumns[ReportDateKey]" dataType="i4" name="ReportDateKey" />
+                    <externalMetadataColumn refId="Package\Load FactWorkOrder\FactWorkOrder.Inputs[OLE DB Destination Input].ExternalColumns[LabourCost]" dataType="numeric" precision="18" scale="2" name="LabourCost" />
+                  </externalMetadataColumns>
+                </input>
+              </inputs>
+            </component>
+          </components>
+          <paths>
+            <path refId="Package\Load FactWorkOrder.Paths[OLE DB Source Output]" startId="Package\Load FactWorkOrder\Work orders.Outputs[OLE DB Source Output]" endId="Package\Load FactWorkOrder\Lookup asset.Inputs[Lookup Input]" name="OLE DB Source Output" />
+            <path refId="Package\Load FactWorkOrder.Paths[Lookup Match Output]" startId="Package\Load FactWorkOrder\Lookup asset.Outputs[Lookup Match Output]" endId="Package\Load FactWorkOrder\Lookup date.Inputs[Lookup Input]" name="Lookup Match Output" />
+            <path refId="Package\Load FactWorkOrder.Paths[Lookup Match Output 1]" startId="Package\Load FactWorkOrder\Lookup date.Outputs[Lookup Match Output]" endId="Package\Load FactWorkOrder\FactWorkOrder.Inputs[OLE DB Destination Input]" name="Lookup Match Output" />
+          </paths>
+        </pipeline>
+      </DTS:ObjectData>
+    </DTS:Executable>
+  </DTS:Executables>
+</DTS:Executable>
