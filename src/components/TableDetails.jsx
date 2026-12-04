@@ -6,6 +6,7 @@ import { useState } from 'react';
 import DataQuality from './DataQuality.jsx';
 import StarSection from './StarSection.jsx';
 import MetaSection from './MetaSection.jsx';
+import SampleSection from './SampleSection.jsx';
 import { pkLabels } from '../lib/modelLevels.js';
 
 function ProfileSection({ table, profile, canProfile, onProfile, linked, mapped, onCreateCodeSet, onMapCodes }) {
@@ -149,6 +150,7 @@ export default function TableDetails({
   onRemoveFromModel,
   meta,
   onMetaChange,
+  sampleSource,
   groups,
   onGroupChange,
   onShowDdl,
@@ -297,6 +299,14 @@ export default function TableDetails({
           ))}
         </tbody>
       </table>
+
+      {sampleSource && (
+        <SampleSection
+          source={sampleSource}
+          table={table}
+          labelOf={(name) => table.columns.find((c) => c.name === name)?.label ?? name}
+        />
+      )}
 
       {onStarChange && (
         <StarSection table={table} annotation={starAnnotation} issues={starIssues} onChange={onStarChange} onFix={onStarFix} />

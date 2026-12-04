@@ -8,6 +8,7 @@ import * as lakebase from './lakebase.js';
 import { demoModel, inferRelationships } from './model.js';
 import * as profile from './profile.js';
 import * as pii from './pii.js';
+import * as sample from './sample.js';
 import { suggestMappings } from './mapping.js';
 import * as ucpublish from './ucpublish.js';
 import * as dq from './dq.js';
@@ -180,6 +181,32 @@ app.get('/api/uc/values', wrap(async (req, res) => {
     { userToken: userToken(req) },
   );
   res.json(maskedValues(column, rows));
+}));
+
+// Sample rows for the details panel, with personal data masked.
+app.get('/api/lakebase/sample', wrap(async (req, res) => {
+  required(req, 'schema', 'table');
+  const meta = await lakebase.tableMeta(req.query.schema, req.query.table);
+  const rows = await pgRun(`SELECT * FROM ${profile.tableRef('pg', [meta.schema, meta.table])} LIMIT ${sample.sampleLimit(req.query.limit)}`);
+  res.json(sample.maskSample(meta.columns, rows));
+}));
+
+app.get('/api/uc/sample', wrap(async (req, res) => {
+  required(req, 'catalog', 'schema', 'table');
+  const { catalog, schema, table } = req.query;
+  const meta = await uc.getTable(catalog, schema, table, userToken(req));
+  const rows = await warehouse.runSql(
+    `SELECT * FROM ${profile.tableRef('spark', [catalog, schema, table])} LIMIT ${sample.sampleLimit(req.query.limit)}`,
+    { userToken: userToken(req) },
+  );
+  res.json(sample.maskSample(meta.columns, rows));
+}));
+
+app.get('/api/demo/sample', wrap(async (req, res) => {
+  required(req, 'table');
+  const table = demoModel().tables.find((t) => t.name === req.query.table);
+  if (!table) throw Object.assign(new Error(`Table ${req.query.table} not found`), { status: 404 });
+  res.json({ ...sample.maskSample(table.columns, sample.demoRows(table)), madeUp: true });
 }));
 
 // Master data rows (Lakebase only)

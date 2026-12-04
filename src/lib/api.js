@@ -30,6 +30,12 @@ export const api = {
     source === 'uc'
       ? get('uc/profile', { catalog: table.catalog, schema: table.schema, table: table.name })
       : get('lakebase/profile', { schema: table.schema, table: table.name }),
+  sample: (source, table) =>
+    source === 'uc'
+      ? get('uc/sample', { catalog: table.catalog, schema: table.schema, table: table.name })
+      : source === 'lakebase'
+        ? get('lakebase/sample', { schema: table.schema, table: table.name })
+        : get('demo/sample', { table: table.name }),
   distinctValues: (source, table, column) =>
     source === 'uc'
       ? get('uc/values', { catalog: table.catalog, schema: table.schema, table: table.name, column })

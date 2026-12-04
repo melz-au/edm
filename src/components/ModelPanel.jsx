@@ -118,6 +118,7 @@ export default function ModelPanel({
   onClose,
   onAddEntity,
   onGenerateDdl,
+  onImportDtsx,
   onImport,
   confirmDiscard,
   autosave,
@@ -290,6 +291,7 @@ export default function ModelPanel({
       </div>
       <div className="model-panel__links small">
         <button className="link" onClick={onGenerateDdl} disabled={!entityCount}>Generate DDL</button>
+        <button className="link" onClick={onImportDtsx} title="Propose entities and relationships from an SSIS package">Import SSIS (.dtsx)</button>
         <button className="link" onClick={exportJson}>Export JSON</button>
         <button className="link" onClick={() => importRef.current?.click()}>Import JSON</button>
         <input
