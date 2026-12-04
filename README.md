@@ -47,6 +47,14 @@ configuration.
 
 ## Data models and proposed entities
 
+**+ New blank model** at the top of the sidebar starts a data model that isn't
+tied to any schema: an empty canvas for designing from scratch. Propose
+entities on it (right-click the canvas, **+ Propose entity**, **Import SSIS
+(.dtsx)** or **Import JSON**) and save it like any other model; it is listed
+under *Blank models*. It uses Unity Catalog (Spark SQL) types and DDL. Choosing
+a schema in the pickers doesn't replace a blank canvas; use **Show … on the
+canvas** for that. Tables from a schema can't be added to a blank model.
+
 **Open a data model** at the top of the sidebar lists every saved model,
 grouped by source and schema. Choosing one moves the pickers to its schema
 and opens it there, so you don't have to find the schema first.

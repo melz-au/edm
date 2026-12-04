@@ -9,6 +9,7 @@ export const TYPES = {
   lakebase: ['text', 'varchar(255)', 'bigint', 'integer', 'numeric(18,2)', 'boolean', 'date', 'timestamptz', 'uuid', 'jsonb'],
 };
 TYPES.demo = TYPES.uc;
+TYPES.blank = TYPES.uc;
 
 /** A starter entity for the canvas: a unique name and a primary key column. */
 export function starterEntity(source, model) {

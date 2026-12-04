@@ -56,6 +56,7 @@ const request = {
 };
 
 test('scopeName per source', () => {
+  assert.equal(scopeName('blank', '', ''), 'blank', 'a blank model needs no schema');
   assert.equal(scopeName('uc', 'main', 'sales'), 'main.sales');
   assert.equal(scopeName('uc', 'main', ''), null);
   assert.equal(scopeName('lakebase', '', 'maximo'), 'maximo');

@@ -92,6 +92,10 @@ const matchesQuery = (table, query, meta = null) =>
   [table.name, table.label, meta?.description, meta?.owner, meta?.notes, ...(meta?.tags ?? [])]
     .some((v) => v && v.toLowerCase().includes(query));
 
+const sourceLabel = (id) => (id === 'blank' ? 'Blank model' : SOURCES.find((s) => s.id === id)?.label ?? id);
+// Blank models need no connection; other sources must be connected to this app.
+const sourceAvailable = (config, id) => id === 'blank' || Boolean(config?.sources[id]?.available);
+
 const loadErd = (source, catalog, schema, infer) =>
   source === 'demo' ? api.demoErd(infer) : source === 'uc' ? api.ucErd(catalog, schema, infer) : api.lakebaseErd(schema, infer);
 
@@ -261,7 +265,8 @@ export default function App() {
   // The canvas follows the pickers while no data model is in use.
   const modelInUse = Boolean(savedModel) || dirty;
   useEffect(() => {
-    if (!pickScope || modelInUse || (pickSource === source && pickScope === scope)) return;
+    // A blank canvas stays until the user chooses a schema for it ("Show … on the canvas").
+    if (!pickScope || modelInUse || source === 'blank' || (pickSource === source && pickScope === scope)) return;
     setCanvas({ source: pickSource, catalog: pickCatalog, schema: pickSchema });
   }, [pickScope, modelInUse, pickSource, pickCatalog, pickSchema, source, scope]);
   const browsing = Boolean(pickScope) && !(pickSource === source && pickScope === scope);
@@ -309,8 +314,8 @@ export default function App() {
     try {
       const row = await api.model(id);
       const src = row.source_system;
-      if (!config?.sources[src]?.available) {
-        setError(`${row.name} is a model of ${SOURCES.find((s) => s.id === src)?.label ?? src}, which isn't connected to this app.`);
+      if (!sourceAvailable(config, src)) {
+        setError(`${row.name} is a model of ${sourceLabel(src)}, which isn't connected to this app.`);
         return;
       }
       const dot = row.scope.indexOf('.');
@@ -321,6 +326,11 @@ export default function App() {
       setSavedModel(null);
       setDirty(false);
       setPendingModel(row);
+      // A blank model goes straight onto the canvas; the pickers keep browsing.
+      if (src === 'blank') {
+        setCanvas({ source: 'blank', catalog: '', schema: '' });
+        return;
+      }
       // The pickers choose these once their lists load.
       defaults.current = { catalog: cat ?? defaults.current.catalog, schema: sch ?? defaults.current.schema };
       if (pickSource !== src) setPickSource(src);
@@ -329,6 +339,25 @@ export default function App() {
     } catch (err) {
       setError(err.message);
     }
+  };
+
+  /** A new, empty data model on a blank canvas, with no schema behind it. */
+  const startBlankModel = () => {
+    if (!confirmDiscard()) return;
+    setError(null);
+    setPendingModel(null);
+    setEditing(null);
+    setSavedModel(null);
+    setDirty(false);
+    if (source === 'blank') {
+      // Already blank: start over.
+      setProposal(emptyProposal());
+      setSelectedId(null);
+      nextPositions.current = null;
+    } else {
+      setCanvas({ source: 'blank', catalog: '', schema: '' });
+    }
+    setNotice('New blank model. Right-click the canvas to propose entities; Save as… to keep it.');
   };
 
   useEffect(() => {
@@ -401,7 +430,7 @@ export default function App() {
   // Other schemas the data model has tables from.
   const included = proposal.included ?? [];
   useEffect(() => {
-    if (!source || source === 'demo') return;
+    if (!source || source === 'demo' || source === 'blank') return;
     const needed = [...new Set(included.map(tableScope))].filter(
       (s) => s !== scope && !others.has(s) && !loadingOthers.current.has(s),
     );
@@ -419,7 +448,9 @@ export default function App() {
 
   // Load the ERD once the scope is fully chosen.
   useEffect(() => {
-    if (source === 'demo') {
+    if (source === 'blank') {
+      setModel({ tables: [], relationships: [] });
+    } else if (source === 'demo') {
       run(() => api.demoErd(infer), setModel);
     } else if (source === 'uc' && catalog && schema) {
       run(() => api.ucErd(catalog, schema, infer), setModel);
@@ -1222,6 +1253,15 @@ export default function App() {
 
       <div className="body" hidden={page !== 'diagram'}>
         <aside className="sidebar">
+          <section>
+            <button
+              className="btn small block"
+              onClick={startBlankModel}
+              title="A new data model of proposed entities only, not tied to a schema"
+            >
+              + New blank model
+            </button>
+          </section>
           {refdataAvailable && allModels.length > 0 && (
             <section>
               <label className="label" htmlFor="open-model">Open a data model</label>
@@ -1234,9 +1274,9 @@ export default function App() {
                 {[...new Set(allModels.map((m) => `${m.source_system}|${m.scope}`))].map((key) => {
                   const [src, sc] = key.split('|');
                   return (
-                    <optgroup key={key} label={`${SOURCES.find((s) => s.id === src)?.label ?? src} · ${sc}`}>
+                    <optgroup key={key} label={src === 'blank' ? 'Blank models' : `${sourceLabel(src)} · ${sc}`}>
                       {allModels.filter((m) => `${m.source_system}|${m.scope}` === key).map((m) => (
-                        <option key={m.id} value={m.id} disabled={!config?.sources[src]?.available}>
+                        <option key={m.id} value={m.id} disabled={!sourceAvailable(config, src)}>
                           {m.name} ({m.entity_count} proposed)
                         </option>
                       ))}
@@ -1345,7 +1385,7 @@ export default function App() {
             </div>
           </section>
 
-          {model && source !== 'demo' && (
+          {model && source !== 'demo' && source !== 'blank' && (
             <section>
               <label className="label">Data</label>
               <button className="btn block" disabled={!canProfile || Boolean(profiling)} onClick={profileAll}>
@@ -1473,7 +1513,7 @@ export default function App() {
                   <div>
                     Browsing <strong>{pickScope}</strong>.{' '}
                     {scope ? (
-                      <>The canvas still shows <strong>{savedModel?.name ?? scope}</strong>.</>
+                      <>The canvas still shows <strong>{savedModel?.name ?? (source === 'blank' ? 'a blank model' : scope)}</strong>.</>
                     ) : (
                       'Nothing is on the canvas yet.'
                     )}
@@ -1502,9 +1542,11 @@ export default function App() {
                       const inModel = tablesById.has(t.id) && !tablesById.get(t.id).external;
                       const why = !model || !scope
                         ? 'Open a schema on the canvas first'
-                        : pickSource !== source
-                          ? `Only ${SOURCES.find((x) => x.id === source)?.label ?? source} tables can be added to this model`
-                          : null;
+                        : source === 'blank'
+                          ? 'A blank model holds proposed entities only; open a schema to add its tables'
+                          : pickSource !== source
+                            ? `Only ${sourceLabel(source)} tables can be added to this model`
+                            : null;
                       return (
                         <li key={t.id} className="browse-row">
                           <button
@@ -1639,7 +1681,13 @@ export default function App() {
           </ReactFlow>
 
           {loading && <div className="overlay">Loading…</div>}
-          {!loading && view && view.tables.length === 0 && !merged.removed.length && (
+          {!loading && view && view.tables.length === 0 && source === 'blank' && (
+            <div className="overlay">
+              A blank model: right-click the canvas to propose an entity, or use <strong>Import SSIS (.dtsx)</strong> or{' '}
+              <strong>Import JSON</strong> in the Data model panel.
+            </div>
+          )}
+          {!loading && view && view.tables.length === 0 && source !== 'blank' && !merged.removed.length && (
             <div className="overlay">
               No tables found in this schema.
               {source === 'uc' && (
