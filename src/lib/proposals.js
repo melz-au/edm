@@ -73,6 +73,8 @@ export function scopeName(source, catalog, schema) {
   if (source === 'uc') return catalog && schema ? `${catalog}.${schema}` : null;
   if (source === 'lakebase') return schema || null;
   if (source === 'demo') return 'demo.retail';
+  // A blank model isn't tied to a schema: it holds proposed entities only.
+  if (source === 'blank') return 'blank';
   return null;
 }
 
@@ -82,6 +84,7 @@ export function proposedTableId(scope, name) {
 }
 
 function scopeParts(source, scope) {
+  if (source === 'blank') return {};
   if (source === 'lakebase') return { schema: scope };
   const [catalog, ...rest] = scope.split('.');
   return { catalog, schema: rest.join('.') };

@@ -57,6 +57,15 @@ test('data models: create, list, save with versions, conflicts, delete', { skip:
     (err) => err.status === 400,
   );
 
+  // A blank model isn't tied to a schema; names are unique among blank models.
+  const blank = await datamodels.createModel({ name: 'Sketch', source: 'blank', scope: 'blank', content: content(1) }, 'b@x.com');
+  await assert.rejects(
+    datamodels.createModel({ name: 'sketch', source: 'blank', scope: 'blank', content: content(0) }, 'b@x.com'),
+    (err) => err.status === 409 && /blank model called "sketch" already exists$/.test(err.message),
+  );
+  await assert.rejects(datamodels.createModel({ name: 'X', source: 'nope', scope: 's', content: content(0) }, 'b@x.com'), (err) => err.status === 400);
+  await datamodels.deleteModel(blank.id, 'b@x.com');
+
   const list = await datamodels.listModels('lakebase', 'maximo');
   assert.deepEqual(list.map((m) => [m.name, m.entity_count]), [['Service requests', 1]]);
   const all = await datamodels.listModels();

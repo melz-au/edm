@@ -14,7 +14,8 @@ import * as refdata from './refdata.js';
 import { validateProposal } from '../src/lib/proposals.js';
 
 const S = lakebase.ident(refdata.SCHEMA);
-const SOURCES = new Set(['uc', 'lakebase', 'demo']);
+// 'blank': a model of proposed entities only, not tied to a schema.
+const SOURCES = new Set(['uc', 'lakebase', 'demo', 'blank']);
 
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
 const AUTOSAVE_WINDOW = '30 minutes';
@@ -69,8 +70,10 @@ function checkName(name) {
 
 const description = (d) => String(d ?? '').trim().slice(0, 2000) || null;
 
-const duplicateName = (err, name) =>
-  err.code === '23505' ? fail(`A model called "${name}" already exists for this schema`, 409) : err;
+const duplicateName = (err, name, source) =>
+  err.code === '23505'
+    ? fail(`A ${source === 'blank' ? 'blank model' : 'model'} called "${name}" already exists${source === 'blank' ? '' : ' for this schema'}`, 409)
+    : err;
 
 const SUMMARY = `id, name, description, source_system, scope, version, created_by, created_at, updated_by, updated_at,
   jsonb_array_length(content->'tables') AS entity_count`;
@@ -109,7 +112,7 @@ export async function createModel({ name, description: desc, source, scope, cont
         [n, description(desc), source, scope, c, user],
       ));
     } catch (err) {
-      throw duplicateName(err, n);
+      throw duplicateName(err, n, source);
     }
     await saveVersion(db, row, user);
     return row;
@@ -139,7 +142,7 @@ export async function saveModel(id, { name, description: desc, content, version,
         [id, n, description(desc), c, user],
       ));
     } catch (err) {
-      throw duplicateName(err, n);
+      throw duplicateName(err, n, current.source_system);
     }
     if (autosave) {
       // Fold into the previous history row when it is this person's recent auto-save.
