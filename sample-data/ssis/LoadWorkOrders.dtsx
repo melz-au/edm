@@ -123,6 +123,9 @@ WHERE w.ISTASK = 0</property>
               <properties>
                 <property name="SqlCommand">SELECT AssetKey, AssetNum FROM dbo.DimAsset</property>
               </properties>
+              <connections>
+                <connection refId="Package\Load FactWorkOrder\Lookup asset.Connections[OleDbConnection]" connectionManagerRefId="Package.ConnectionManagers[Warehouse]" name="OleDbConnection" />
+              </connections>
               <inputs>
                 <input refId="Package\Load FactWorkOrder\Lookup asset.Inputs[Lookup Input]" name="Lookup Input">
                   <inputColumns>
@@ -151,6 +154,9 @@ WHERE w.ISTASK = 0</property>
               <properties>
                 <property name="SqlCommand">select DateKey, FullDate from [dbo].[DimDate]</property>
               </properties>
+              <connections>
+                <connection refId="Package\Load FactWorkOrder\Lookup date.Connections[OleDbConnection]" connectionManagerRefId="Package.ConnectionManagers[Warehouse]" name="OleDbConnection" />
+              </connections>
               <inputs>
                 <input refId="Package\Load FactWorkOrder\Lookup date.Inputs[Lookup Input]" name="Lookup Input">
                   <inputColumns>

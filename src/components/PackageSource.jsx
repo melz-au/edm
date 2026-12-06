@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { packageSqlScript } from '../lib/dtsx.js';
+import DatabricksConversion from './DatabricksConversion.jsx';
 
 const copy = async (text, done) => {
   try {
@@ -39,7 +40,8 @@ const Section = ({ title, count, children }) => (
  * where and against which connection), variables, property expressions and
  * script code. `source` is parseDtsx(...).source.
  */
-export default function PackageSource({ source, fileName }) {
+export default function PackageSource({ source, fileName, ucDefaults }) {
+  const [mode, setMode] = useState('original');
   const queries = source.queries ?? [];
   const download = () => {
     const url = URL.createObjectURL(new Blob([packageSqlScript(source)], { type: 'text/plain' }));
@@ -67,6 +69,16 @@ export default function PackageSource({ source, fileName }) {
         </div>
         <button className="btn small" disabled={!queries.some((q) => q.sql)} onClick={download}>Download all as .sql</button>
       </div>
+      <div className="segmented pkg-mode" role="tablist" aria-label="Show">
+        <button className={mode === 'original' ? 'active' : ''} onClick={() => setMode('original')}>Original (T-SQL)</button>
+        <button className={mode === 'databricks' ? 'active' : ''} disabled={p.encryptedAll || !queries.length} onClick={() => setMode('databricks')}>
+          Databricks SQL
+        </button>
+      </div>
+      {mode === 'databricks' ? (
+        <DatabricksConversion source={source} defaults={ucDefaults ?? {}} fileName={fileName} />
+      ) : (
+      <>
       {p.encryptedAll && (
         <div className="error inline">This package is encrypted as a whole, so nothing in it can be read. Save it with another protection level in Visual Studio to see its source.</div>
       )}
@@ -176,6 +188,8 @@ export default function PackageSource({ source, fileName }) {
           </div>
         ))}
       </Section>
+      </>
+      )}
     </div>
   );
 }
