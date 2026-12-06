@@ -119,6 +119,8 @@ export default function ModelPanel({
   onAddEntity,
   onGenerateDdl,
   onImportDtsx,
+  packages = [],
+  onOpenPackage,
   onImport,
   confirmDiscard,
   autosave,
@@ -315,6 +317,19 @@ export default function ModelPanel({
         <div className="error inline">
           Auto-save stopped: {autoBlocked}{' '}
           <button className="link" onClick={() => setAutoBlocked(null)}>Try again</button>
+        </div>
+      )}
+      {packages.length > 0 && (
+        <div className="model-panel__packages small">
+          <span className="muted">SSIS source:</span>{' '}
+          {packages.map((p, i) => (
+            <span key={p.id}>
+              {i > 0 && ', '}
+              <button className="link" onClick={() => onOpenPackage(p.id)} title="Queries, connections, variables and scripts from this package">
+                {p.name}
+              </button>
+            </span>
+          ))}
         </div>
       )}
       {!canSave && (

@@ -865,3 +865,24 @@ input.invalid { border-color: #f04438 !important; background: #fffbfa; }
 .dtsx-review__list label .tag { margin-left: 4px; }
 .dtsx-review__origin { margin: 2px 0 0 22px; }
 .dtsx-review__notes { margin: 0; padding-left: 18px; color: var(--muted); }
+
+/* SSIS package source */
+.pkg-source__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.pkg-section { border-top: 1px solid var(--border); padding: 8px 0; }
+.pkg-section > summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+.pkg-query { border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; margin: 8px 0; }
+.pkg-query__head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; margin-bottom: 4px; }
+.pkg-query__head .grow { flex: 1; }
+.pkg-code {
+  margin: 4px 0 0; padding: 8px 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
+  font-family: var(--mono, ui-monospace, monospace); font-size: 11.5px; line-height: 1.45; white-space: pre-wrap; word-break: break-word;
+  max-height: 320px; overflow: auto;
+}
+.pkg-expression { margin-top: 6px; color: var(--muted); }
+.pkg-table td, .pkg-table th { font-size: 12px; vertical-align: top; }
+.pkg-wrap { white-space: pre-wrap; word-break: break-word; max-width: 280px; }
+.pkg-file > summary { cursor: pointer; display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.modal-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: 8px 0 10px; }
+.modal-tabs button { border: 0; background: none; padding: 6px 10px; cursor: pointer; font-size: 13px; color: var(--muted); border-bottom: 2px solid transparent; }
+.modal-tabs button.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+.pkg-file > summary code { font-size: 12px; }

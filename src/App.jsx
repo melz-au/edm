@@ -23,6 +23,8 @@ import DdlDialog from './components/DdlDialog.jsx';
 import RelationshipEditor from './components/RelationshipEditor.jsx';
 import GroupEditor from './components/GroupEditor.jsx';
 import DtsxDialog from './components/DtsxDialog.jsx';
+import PackageSource from './components/PackageSource.jsx';
+import Modal from './components/Modal.jsx';
 import { applyDtsxProposal } from './lib/dtsx.js';
 import ReferenceData from './pages/ReferenceData.jsx';
 import Approvals from './pages/Approvals.jsx';
@@ -513,6 +515,7 @@ export default function App() {
     meta: proposal.meta ?? {},
     anchors: proposal.anchors ?? {},
     groups: proposal.groups ?? [],
+    packages: proposal.packages ?? [],
     relationships: proposal.relationships ?? [],
     cardinality: proposal.cardinality ?? {},
     star: proposal.star ?? {},
@@ -1439,6 +1442,8 @@ export default function App() {
               onAddEntity={() => (editing ? setNotice('Finish or cancel the entity you are editing first.') : startNewEntity())}
               onGenerateDdl={() => setDialog({ type: 'ddl', only: null })}
               onImportDtsx={() => (editing ? setNotice('Finish or cancel the entity you are editing first.') : setDialog({ type: 'dtsx' }))}
+              packages={proposal.packages ?? []}
+              onOpenPackage={(id) => setDialog({ type: 'packageSource', id })}
               confirmDiscard={confirmDiscard}
             />
           )}
@@ -1881,19 +1886,56 @@ export default function App() {
           model={merged.model}
           proposal={proposal}
           onClose={() => setDialog(null)}
-          onApply={(review, picked) => {
+          onApply={(review, picked, pkgSource, fileName) => {
             try {
-              editProposal(applyDtsxProposal(proposal, scope, review, picked));
+              const next = applyDtsxProposal(proposal, scope, review, picked);
+              // Keep the package's source with the model (replacing an earlier import of the same package).
+              const name = review.package ?? fileName ?? 'Package';
+              const pkg = { id: Date.now().toString(36), name, file: fileName ?? null, importedAt: new Date().toISOString(), source: pkgSource };
+              editProposal(validateProposal({ ...next, packages: [...(next.packages ?? []).filter((x) => x.name !== name), pkg] }));
               // Existing tables stay put; zoom out to show the new ones placed beside them.
               nextPositions.current = { positions: currentPositions() };
-              setDialog(null);
-              setNotice(`Added ${picked.entities.size} entities and ${picked.relationships.size} relationships from ${review.package ?? 'the package'}. Review them, then save the model.`);
+              setDialog({ type: 'packageSource', id: pkg.id });
+              setNotice(
+                picked.entities.size || picked.relationships.size
+                  ? `Added ${picked.entities.size} entities and ${picked.relationships.size} relationships from ${name}, and kept its source. Review them, then save the model.`
+                  : `Kept the source of ${name} with the model.`,
+              );
             } catch (err) {
               setNotice(`Could not add them: ${err.message}`);
             }
           }}
         />
       )}
+      {dialog?.type === 'packageSource' && (proposal.packages ?? []).some((x) => x.id === dialog.id) && (() => {
+        const pkg = proposal.packages.find((x) => x.id === dialog.id);
+        return (
+          <Modal
+            title={`Package source: ${pkg.name}`}
+            subtitle={`Imported from ${pkg.file ?? pkg.name}${pkg.importedAt ? ` on ${new Date(pkg.importedAt).toLocaleString()}` : ''}; kept with the data model.`}
+            wide
+            onClose={() => setDialog(null)}
+            footer={
+              <>
+                <button
+                  className="btn danger"
+                  onClick={() => {
+                    if (!window.confirm(`Remove the source of ${pkg.name} from the model? Entities already added stay.`)) return;
+                    editProposal({ ...proposal, packages: proposal.packages.filter((x) => x.id !== pkg.id) });
+                    setDialog(null);
+                  }}
+                >
+                  Remove from model
+                </button>
+                <span className="grow" />
+                <button className="btn primary" onClick={() => setDialog(null)}>Close</button>
+              </>
+            }
+          >
+            {pkg.source ? <PackageSource source={pkg.source} fileName={pkg.file} /> : <p className="muted">No source was kept for this package.</p>}
+          </Modal>
+        );
+      })()}
       {dialog?.type === 'ddl' && (
         <DdlDialog
           star={proposal.star ?? {}}

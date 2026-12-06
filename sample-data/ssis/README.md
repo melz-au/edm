@@ -10,6 +10,12 @@ panel. It loads a work order fact for the sample water utility:
   (`WORKORDER` / `ASSET`, joined on `ASSETNUM` and `SITEID`), looks up
   `DimAsset` and `DimDate`, and writes to `FactWorkOrder`.
 
+It also has what the **Package source** view shows: two connections (one with
+a password, which is masked), variables set by value and by expression, an
+Execute SQL task whose statement is in a variable (**Purge staging**), a
+property expression that rewrites the source query at run time, and a C#
+script task (**Log start**).
+
 Importing it proposes six tables and four relationships, including
 `FactWorkOrder.AssetKey → DimAsset.AssetKey` and
 `FactWorkOrder.ReportDateKey → DimDate.DateKey` from the lookups. It doesn't
