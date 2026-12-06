@@ -886,3 +886,15 @@ input.invalid { border-color: #f04438 !important; background: #fffbfa; }
 .modal-tabs button { border: 0; background: none; padding: 6px 10px; cursor: pointer; font-size: 13px; color: var(--muted); border-bottom: 2px solid transparent; }
 .modal-tabs button.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
 .pkg-file > summary code { font-size: 12px; }
+
+/* Databricks SQL conversion */
+.pkg-mode { margin: 4px 0 10px; max-width: 360px; }
+.dbx h4 { margin: 10px 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.dbx-targets input { width: 100%; box-sizing: border-box; border: 1px solid var(--border); border-radius: 4px; padding: 3px 6px; font-size: 12px; }
+.dbx-summary { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 10px 0; font-size: 13px; }
+.dbx-summary .grow { flex: 1; }
+.dbx-review-count { color: #b54708; }
+.dbx-review { margin: 4px 0; padding: 6px 10px 6px 26px; background: var(--warn-bg); color: var(--warn); border-radius: 6px; font-size: 12px; }
+.dbx-detail > summary { cursor: pointer; margin-top: 6px; color: var(--muted); }
+.dbx-changes { margin: 4px 0; padding-left: 18px; }
+.dbx-script { max-height: 420px; }

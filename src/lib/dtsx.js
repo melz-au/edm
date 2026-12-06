@@ -492,11 +492,15 @@ export function parseDtsx(xml) {
     }
   }
 
+  // Each data flow as sources, lookups and destinations with column lineage, to rebuild it as SQL.
+  const flowsOut = [];
   for (const { task, pipeline } of found.flows) {
     const components = arr(pipeline.components?.component);
-    const lineage = new Map(); // lineage id -> { role, component, column, table?, copyFrom? }
+    const lineage = new Map(); // lineage id -> { role, component, column, table?, copyFrom?, outName? }
     const lookups = [];
     const destinations = [];
+    const flow = { task, sources: [], lookups: [], destinations: [], others: [] };
+    flowsOut.push(flow);
     for (const c of components) {
       const p = props(c);
       const role = roleOf(c, p);
@@ -541,9 +545,10 @@ export function parseDtsx(xml) {
             const table = direct ?? mapped?.table ?? target;
             const column = direct ? external.get(oc['@externalMetadataColumnId']) ?? col.name : mapped?.column ?? col.name;
             if (table) addColumn(entity(table, `source ${label}`), { name: column, type: col.type });
-            lineage.set(lineageOf(oc), { role, component: c, table: table?.name, column });
+            lineage.set(lineageOf(oc), { role, component: c, table: table?.name, column, outName: col.name });
           }
         }
+        flow.sources.push({ name: c['@name'], connection: conn, sql: sql || null, table: direct?.qualified ?? null });
       } else if (role === 'lookup') {
         const sql = p.SqlCommand || p.SqlCommandParam || '';
         const ref = tableName(p.OpenRowset || '') ?? (sql ? tableRefs(sql)[0] : null);
@@ -577,6 +582,7 @@ export function parseDtsx(xml) {
         // With nothing copied, the reference table's join column is its key.
         if (!copies.some((x) => x.isKey) && joins.length === 1) addColumn(refEntity, { name: joins[0].refColumn }, { pk: true });
         lookups.push({ component: c, ref, joins, label });
+        flow.lookups.push({ name: c['@name'], connection: conn, sql: sql || null, table: ref.qualified, joins });
       } else if (role === 'destination') {
         const tableVar = p.OpenRowsetVariable ? variable(p.OpenRowsetVariable) : null;
         const t = tableName(p.OpenRowset || p.TableOrViewName || tableVar?.value || '');
@@ -602,10 +608,34 @@ export function parseDtsx(xml) {
           if (!external.length) for (const ic of arr(input.inputColumns?.inputColumn)) addColumn(e, colOf(ic));
         }
         destinations.push({ component: c, table: t, inputs, label });
-      } else if (role === 'mergejoin') {
-        notes.push(`Merge join "${c['@name']}" in data flow "${task}" isn't analysed; check the relationship between its inputs by hand.`);
+        const columns = [];
+        for (const input of inputs) {
+          const external = new Map(arr(input.externalMetadataColumns?.externalMetadataColumn).map((x) => [x['@refId'] ?? x['@id'], x['@name']]));
+          for (const ic of arr(input.inputColumns?.inputColumn)) {
+            columns.push({ name: external.get(ic['@externalMetadataColumnId']) ?? ic['@cachedName'], lineage: lineageOf(ic) });
+          }
+        }
+        flow.destinations.push({ name: c['@name'], connection: conn, table: t.qualified, columns });
+      } else {
+        if (role === 'mergejoin') notes.push(`Merge join "${c['@name']}" in data flow "${task}" isn't analysed; check the relationship between its inputs by hand.`);
+        // Anything else (derived columns, conversions, splits…): note its new columns and their expressions.
+        flow.others.push(c['@name']);
+        for (const o of outputs) {
+          for (const oc of arr(o.outputColumns?.outputColumn)) {
+            const op = props(oc);
+            lineage.set(lineageOf(oc), { role: 'other', component: c, column: oc['@name'], outName: oc['@name'], expression: op.FriendlyExpression || op.Expression || null });
+          }
+        }
       }
     }
+    // Lineage as names: where each lookup join and destination column comes from.
+    const from = (id) => {
+      const up = lineage.get(id);
+      if (!up) return null;
+      return { role: up.role, component: up.component['@name'], column: up.role === 'lookup' ? up.copyFrom : up.outName ?? up.column, expression: up.expression ?? null };
+    };
+    for (const l of flow.lookups) l.joins = l.joins.map((j) => ({ from: from(j.lineage), refColumn: j.refColumn }));
+    for (const d of flow.destinations) d.columns = d.columns.map((c) => ({ name: c.name, from: from(c.lineage) }));
 
     // A destination column filled from a lookup's reference column refers to that table.
     const usedLookups = new Set();
@@ -661,6 +691,7 @@ export function parseDtsx(xml) {
       },
       connections: connections.list,
       queries,
+      flows: flowsOut,
       variables: found.variables,
       expressions: found.expressions,
       scripts: found.scripts,

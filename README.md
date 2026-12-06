@@ -228,6 +228,37 @@ reopening: the **SSIS source** links in the Data model panel open it again, and
 adding entities. A package encrypted as a whole (*Encrypt all with password/user
 key*) can't be read; the import says so.
 
+**Convert to Databricks SQL.** In the Package source view, switch from
+**Original (T-SQL)** to **Databricks SQL** to rebuild the package for Unity
+Catalog with built-in rules (nothing is sent anywhere, and nothing is run):
+
+- **Where tables land:** choose a catalog and schema for each connection. A
+  source connection mapped to a catalog of its own with the schema left blank
+  (e.g. `maximo` → `maximo.dbo.workorder`) matches a Lakehouse Federation
+  catalog for that database; destinations default to the schema on the canvas
+  when it is in Unity Catalog. New views go in a schema of your choice. The
+  choices are remembered per package in your browser.
+- **The script:** the Execute SQL statements, translated; a view for each source
+  and lookup query; and for each destination an `INSERT INTO ... SELECT` that
+  rebuilds the data flow from those views, joining the lookups as the package
+  does (`LEFT JOIN`, so unmatched rows keep NULL keys) and mapping the columns
+  as its lineage does. Copy it or download it as `.sql`.
+- **The rules:** table names mapped; `[x]` and `"x"` to backticks; `NOLOCK` and
+  other hints, `OPTION (...)`, `GO` and `SET NOCOUNT` removed; `TOP n` to
+  `LIMIT n`; `GETDATE`, `ISNULL`, `LEN`, `IIF`, `NEWID`, `EOMONTH`, `DATEADD`,
+  `DATEDIFF`, `DATEPART`, `CONVERT` (with date styles) and `CAST` types; `+`
+  next to a string literal to `||`; `@param` to `:param`;
+  `IF OBJECT_ID(...)` around `CREATE`/`DROP` to `IF [NOT] EXISTS`; and in
+  `CREATE TABLE`, types, `IDENTITY` (as `BIGINT GENERATED ALWAYS AS IDENTITY`),
+  primary and foreign keys (informational in Unity Catalog) and SQL Server
+  options. String literals and comments are never changed.
+- **Review:** what the rules can't safely convert is left as it was and flagged
+  (`REVIEW` in the script, and on each statement): `UPDATE ... FROM`, `APPLY`,
+  temp tables, `EXEC`, transactions, cursors, loops, `PIVOT`, `FOR XML`,
+  variables, run-time SSIS expressions, columns made by Derived Column and other
+  transformations, and more. Each statement also lists every change it made,
+  with the original T-SQL.
+
 Try it with `sample-data/ssis/LoadWorkOrders.dtsx`.
 
 ### Star schemas

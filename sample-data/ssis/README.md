@@ -16,6 +16,10 @@ Execute SQL task whose statement is in a variable (**Purge staging**), a
 property expression that rewrites the source query at run time, and a C#
 script task (**Log start**).
 
+Under **Package source → Databricks SQL** it converts to a Unity Catalog script:
+the dimension DDL, the purge statement, views for the source and lookup queries,
+and an `INSERT INTO factworkorder ... SELECT` that joins the lookups.
+
 Importing it proposes six tables and four relationships, including
 `FactWorkOrder.AssetKey → DimAsset.AssetKey` and
 `FactWorkOrder.ReportDateKey → DimDate.DateKey` from the lookups. It doesn't

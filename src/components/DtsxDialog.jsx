@@ -13,7 +13,7 @@ const STATUS = {
  * Reads an SSIS package (.dtsx) in the browser and lets the user choose which
  * of the tables and relationships it implies to add to the data model.
  */
-export default function DtsxDialog({ source: modelSource, scope, model, proposal, onApply, onClose }) {
+export default function DtsxDialog({ source: modelSource, scope, model, proposal, ucDefaults, onApply, onClose }) {
   const [file, setFile] = useState(null);
   const [review, setReview] = useState(null);
   const [source, setSource] = useState(null);
@@ -91,7 +91,7 @@ export default function DtsxDialog({ source: modelSource, scope, model, proposal
           </button>
         </div>
       )}
-      {file && review && tab === 'source' && source && <PackageSource source={source} fileName={file.name} />}
+      {file && review && tab === 'source' && source && <PackageSource source={source} fileName={file.name} ucDefaults={ucDefaults} />}
       {file && review && tab === 'model' && (
         <div className="dtsx-review">
           <p className="muted small">

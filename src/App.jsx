@@ -1881,6 +1881,7 @@ export default function App() {
       )}
       {dialog?.type === 'dtsx' && (
         <DtsxDialog
+          ucDefaults={source === 'uc' ? { catalog, schema } : {}}
           source={source}
           scope={scope}
           model={merged.model}
@@ -1932,7 +1933,7 @@ export default function App() {
               </>
             }
           >
-            {pkg.source ? <PackageSource source={pkg.source} fileName={pkg.file} /> : <p className="muted">No source was kept for this package.</p>}
+            {pkg.source ? <PackageSource source={pkg.source} fileName={pkg.file} ucDefaults={source === 'uc' ? { catalog, schema } : {}} /> : <p className="muted">No source was kept for this package.</p>}
           </Modal>
         );
       })()}
