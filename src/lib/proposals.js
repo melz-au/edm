@@ -19,6 +19,8 @@
 //              a line's ends were dragged to (React Flow handle ids)
 //     groups: [{ id, name, color, members: [tableId] }]   containers drawn
 //              around tables; a table is in at most one group
+//     packages: [{ id, name, file, importedAt, source }]   SSIS packages imported
+//              into the model, with what they contain (see dtsx.js), for reference
 //   }
 // `star` classifies tables for star schema modelling (see star.js).
 // `references.table` is a table id from the merged model (existing or
@@ -35,6 +37,7 @@ const TYPE = /^[A-Za-z][A-Za-z0-9_ ]*(\([0-9, ]+\))?(\[\])?$/;
 export const LIMITS = {
   tables: 200, columns: 300, comment: 1000, type: 64, relationships: 500, phrase: 100,
   included: 500, description: 2000, notes: 5000, owner: 200, tags: 20, tag: 40, name: 100, groups: 100,
+  packages: 20, packageSource: 500_000,
 };
 
 // 'none' leaves an end unspecified: no marker is drawn there. 'arrow' draws a
@@ -63,7 +66,7 @@ export function cardinalityText(fromEnd, toEnd) {
 
 export const emptyProposal = () => ({
   tables: [], positions: {}, relationships: [], cardinality: {}, star: {}, excluded: [], included: [], meta: {}, anchors: {},
-  groups: [],
+  groups: [], packages: [],
 });
 
 export const GROUP_COLORS = ['slate', 'blue', 'green', 'amber', 'rose', 'violet'];
@@ -238,7 +241,17 @@ export function validateProposal(content) {
       members,
     };
   });
-  return { tables: out, positions, relationships, cardinality, star, excluded, included, meta, anchors, groups };
+  const packagesIn = Array.isArray(content.packages) ? content.packages : [];
+  if (packagesIn.length > LIMITS.packages) throw new ProposalError(`A model can keep at most ${LIMITS.packages} SSIS packages`);
+  const packages = packagesIn.map((pk) => {
+    const name = str(pk?.name).slice(0, 200) || 'Package';
+    const source = pk?.source && typeof pk.source === 'object' && !Array.isArray(pk.source) ? pk.source : null;
+    if (source && JSON.stringify(source).length > LIMITS.packageSource) {
+      throw new ProposalError(`The source of package ${name} is too large to keep with the model`);
+    }
+    return { id: str(pk?.id).slice(0, 50) || name, name, file: str(pk?.file).slice(0, 300) || null, importedAt: str(pk?.importedAt).slice(0, 40) || null, source };
+  });
+  return { tables: out, positions, relationships, cardinality, star, excluded, included, meta, anchors, groups, packages };
 }
 
 /** A new group of tables, taking them out of any group they were in. */

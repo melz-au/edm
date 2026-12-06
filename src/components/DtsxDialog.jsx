@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import Modal from './Modal.jsx';
+import PackageSource from './PackageSource.jsx';
 import { parseDtsx, proposeFromDtsx } from '../lib/dtsx.js';
 
 const STATUS = {
@@ -12,9 +13,11 @@ const STATUS = {
  * Reads an SSIS package (.dtsx) in the browser and lets the user choose which
  * of the tables and relationships it implies to add to the data model.
  */
-export default function DtsxDialog({ source, scope, model, proposal, onApply, onClose }) {
+export default function DtsxDialog({ source: modelSource, scope, model, proposal, onApply, onClose }) {
   const [file, setFile] = useState(null);
   const [review, setReview] = useState(null);
+  const [source, setSource] = useState(null);
+  const [tab, setTab] = useState('model');
   const [error, setError] = useState(null);
   const [entities, setEntities] = useState(new Set());
   const [rels, setRels] = useState(new Set());
@@ -22,10 +25,13 @@ export default function DtsxDialog({ source, scope, model, proposal, onApply, on
   const read = async (f) => {
     setError(null);
     setReview(null);
+    setSource(null);
     setFile(f ?? null);
     if (!f) return;
     try {
-      const r = proposeFromDtsx(parseDtsx(await f.text()), { source, scope, model, proposal });
+      const parsed = parseDtsx(await f.text());
+      const r = proposeFromDtsx(parsed, { source: modelSource, scope, model, proposal });
+      setSource(parsed.source);
       setReview(r);
       setEntities(new Set(r.entities.filter((e) => e.status === 'new' && e.columns.length).map((e) => e.key)));
       setRels(new Set(r.relationships.map((x) => x.key)));
@@ -59,10 +65,13 @@ export default function DtsxDialog({ source, scope, model, proposal, onApply, on
           <button className="btn" onClick={onClose}>Cancel</button>
           <button
             className="btn primary"
-            disabled={!review || (!entities.size && !relCount)}
-            onClick={() => onApply(review, { entities, relationships: new Set([...rels].filter((k) => usable.has(k))) })}
+            disabled={!review}
+            title="The package's source is kept with the model too, to look at later"
+            onClick={() => onApply(review, { entities, relationships: new Set([...rels].filter((k) => usable.has(k))) }, source, file?.name)}
           >
-            Add {entities.size} entit{entities.size === 1 ? 'y' : 'ies'} and {relCount} relationship{relCount === 1 ? '' : 's'}
+            {entities.size || relCount
+              ? `Add ${entities.size} entit${entities.size === 1 ? 'y' : 'ies'} and ${relCount} relationship${relCount === 1 ? '' : 's'}`
+              : 'Keep the package source only'}
           </button>
         </>
       }
@@ -72,12 +81,23 @@ export default function DtsxDialog({ source, scope, model, proposal, onApply, on
         <input type="file" accept=".dtsx,.xml" onChange={(e) => read(e.target.files?.[0])} aria-label="SSIS package file" />
       </label>
       {error && <div className="error inline">{error}</div>}
-      {file && review && (
+      {file && review && source && (
+        <div className="modal-tabs" role="tablist">
+          <button role="tab" aria-selected={tab === 'model'} className={tab === 'model' ? 'active' : ''} onClick={() => setTab('model')}>
+            Entities and relationships
+          </button>
+          <button role="tab" aria-selected={tab === 'source'} className={tab === 'source' ? 'active' : ''} onClick={() => setTab('source')}>
+            Package source ({source.queries.length} quer{source.queries.length === 1 ? 'y' : 'ies'})
+          </button>
+        </div>
+      )}
+      {file && review && tab === 'source' && source && <PackageSource source={source} fileName={file.name} />}
+      {file && review && tab === 'model' && (
         <div className="dtsx-review">
           <p className="muted small">
             {review.package ? <>Package <strong>{review.package}</strong>: </> : null}
             {review.entities.length} table{review.entities.length === 1 ? '' : 's'} and {review.relationships.length} relationship
-            {review.relationships.length === 1 ? '' : 's'} found. Types are converted for {source === 'lakebase' ? 'Lakebase (Postgres)' : 'Unity Catalog'}.
+            {review.relationships.length === 1 ? '' : 's'} found. Types are converted for {modelSource === 'lakebase' ? 'Lakebase (Postgres)' : 'Unity Catalog'}.
           </p>
 
           <h4>Entities</h4>

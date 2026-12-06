@@ -418,3 +418,10 @@ test('groups hold tables, one group each, and follow renames and removals', () =
   assert.throws(() => validateProposal({ groups: [{ id: 'a' }, { id: 'a' }] }), /repeated id/);
   assert.deepEqual(deleteGroup(p, 'g1').groups.map((g) => g.id), ['g2']);
 });
+
+test('imported SSIS packages are kept with the model, within limits', () => {
+  const p = validateProposal({ packages: [{ id: 'a', name: 'Load', file: 'Load.dtsx', importedAt: '2026-12-06', source: { queries: [{ sql: 'select 1' }] } }] });
+  assert.deepEqual(p.packages[0], { id: 'a', name: 'Load', file: 'Load.dtsx', importedAt: '2026-12-06', source: { queries: [{ sql: 'select 1' }] } });
+  assert.deepEqual(validateProposal({}).packages, []);
+  assert.throws(() => validateProposal({ packages: [{ name: 'Big', source: { sql: 'x'.repeat(600_000) } }] }), /too large/);
+});

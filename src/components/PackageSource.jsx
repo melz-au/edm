@@ -1,0 +1,181 @@
+import { useState } from 'react';
+import { packageSqlScript } from '../lib/dtsx.js';
+
+const copy = async (text, done) => {
+  try {
+    await navigator.clipboard.writeText(text);
+    done('Copied');
+  } catch {
+    done('Copy failed');
+  }
+};
+
+function CopyButton({ text }) {
+  const [label, setLabel] = useState('Copy');
+  return (
+    <button
+      className="btn small"
+      onClick={() => copy(text, (l) => {
+        setLabel(l);
+        setTimeout(() => setLabel('Copy'), 1500);
+      })}
+    >
+      {label}
+    </button>
+  );
+}
+
+const Section = ({ title, count, children }) => (
+  <details className="pkg-section" open={count > 0}>
+    <summary>
+      {title} <span className="muted">({count})</span>
+    </summary>
+    {count ? children : <p className="muted small">None in this package.</p>}
+  </details>
+);
+
+/**
+ * Everything readable in an SSIS package: connections, the SQL it runs (with
+ * where and against which connection), variables, property expressions and
+ * script code. `source` is parseDtsx(...).source.
+ */
+export default function PackageSource({ source, fileName }) {
+  const queries = source.queries ?? [];
+  const download = () => {
+    const url = URL.createObjectURL(new Blob([packageSqlScript(source)], { type: 'text/plain' }));
+    const a = Object.assign(document.createElement('a'), { href: url, download: `${(source.package?.name ?? fileName ?? 'package').replace(/[^\w.-]+/g, '_')}.sql` });
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+  const conn = new Map((source.connections ?? []).map((c) => [c.name, c]));
+  const p = source.package ?? {};
+
+  return (
+    <div className="pkg-source">
+      <div className="pkg-source__head">
+        <div>
+          <strong>{p.name ?? fileName ?? 'Package'}</strong>
+          {p.description && <div className="muted small">{p.description}</div>}
+          <div className="muted small">
+            {[
+              p.creator && `Created by ${p.creator}`,
+              p.created,
+              p.productVersion && `SSIS ${p.productVersion}`,
+              p.protection && `Protection: ${p.protection}`,
+            ].filter(Boolean).join(' · ')}
+          </div>
+        </div>
+        <button className="btn small" disabled={!queries.some((q) => q.sql)} onClick={download}>Download all as .sql</button>
+      </div>
+      {p.encryptedAll && (
+        <div className="error inline">This package is encrypted as a whole, so nothing in it can be read. Save it with another protection level in Visual Studio to see its source.</div>
+      )}
+
+      <Section title="Queries and tables" count={queries.length}>
+        {queries.map((q, i) => {
+          const c = conn.get(q.connection);
+          return (
+            <div key={i} className="pkg-query">
+              <div className="pkg-query__head">
+                <span className="tag">{q.kind}</span>
+                <span>{q.where}</span>
+                <span className="muted small">
+                  · connection {q.connection ? <strong>{q.connection}</strong> : 'not set'}
+                  {c && (c.server || c.database) ? ` (${[c.server, c.database].filter(Boolean).join(' / ')})` : ''}
+                </span>
+                <span className="grow" />
+                {q.sql && <CopyButton text={q.sql} />}
+              </div>
+              {q.variable && (
+                <div className="muted small">
+                  From variable <code>{q.variable}</code>
+                  {q.variableExpression && <> , set by the expression <code>{q.variableExpression}</code></>}
+                </div>
+              )}
+              {q.note && <div className="muted small">{q.note}</div>}
+              {q.sql ? <pre className="pkg-code">{q.sql}</pre> : q.table && <div className="small">Table <code>{q.table}</code></div>}
+              {q.expression && (
+                <div className="pkg-expression small">
+                  At run time this is replaced by the expression:
+                  <pre className="pkg-code">{q.expression}</pre>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </Section>
+
+      <Section title="Connections" count={source.connections?.length ?? 0}>
+        <table className="grid compact pkg-table">
+          <thead><tr><th>Name</th><th>Type</th><th>Server</th><th>Database</th><th>Provider / file</th></tr></thead>
+          <tbody>
+            {(source.connections ?? []).map((c) => (
+              <tr key={c.name} title={c.connectionString ?? c.file ?? ''}>
+                <td><strong>{c.name}</strong></td>
+                <td>{c.type}</td>
+                <td>{c.server ?? '—'}</td>
+                <td>{c.database ?? '—'}</td>
+                <td>{c.file ?? c.provider ?? '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="muted small">Hover a connection for its connection string; passwords are masked.</p>
+      </Section>
+
+      <Section title="Variables" count={source.variables?.length ?? 0}>
+        <table className="grid compact pkg-table">
+          <thead><tr><th>Name</th><th>Scope</th><th>Value</th><th>Expression</th></tr></thead>
+          <tbody>
+            {(source.variables ?? []).map((v) => (
+              <tr key={`${v.scope}|${v.name}`}>
+                <td><code>{v.name}</code></td>
+                <td>{v.scope}</td>
+                <td className="pkg-wrap">{v.value || '—'}</td>
+                <td className="pkg-wrap">{v.expression ? <code>{v.expression}</code> : '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Section>
+
+      <Section title="Property expressions" count={source.expressions?.length ?? 0}>
+        {(source.expressions ?? []).map((x, i) => (
+          <div key={i} className="pkg-query">
+            <div className="pkg-query__head">
+              <span>"{x.where}"</span>
+              <code>{x.property}</code>
+              <span className="grow" />
+              <CopyButton text={x.expression} />
+            </div>
+            <pre className="pkg-code">{x.expression}</pre>
+          </div>
+        ))}
+      </Section>
+
+      <Section title="Scripts" count={source.scripts?.length ?? 0}>
+        {(source.scripts ?? []).map((x, i) => (
+          <div key={i} className="pkg-query">
+            <div className="pkg-query__head">
+              <span className="tag">{x.kind}</span>
+              <span>{x.where}</span>
+              {x.language && <span className="muted small">· {x.language}</span>}
+            </div>
+            {x.files?.length ? (
+              x.files.map((f) => (
+                <details key={f.name} className="pkg-file">
+                  <summary>
+                    <code>{f.name}</code> <CopyButton text={f.code} />
+                  </summary>
+                  <pre className="pkg-code">{f.code}</pre>
+                </details>
+              ))
+            ) : (
+              <div className="muted small">Only compiled code is stored for this script (older packages), so its source can't be shown.</div>
+            )}
+          </div>
+        ))}
+      </Section>
+    </div>
+  );
+}

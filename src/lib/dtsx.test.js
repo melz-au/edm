@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { applyDtsxProposal, createTables, dialectType, parseDtsx, proposeFromDtsx, safeName, selectColumns, sqlJoins, ssisType, tableName } from './dtsx.js';
+import { applyDtsxProposal, connectionParts, createTables, packageSqlScript, dialectType, parseDtsx, proposeFromDtsx, safeName, selectColumns, sqlJoins, ssisType, tableName } from './dtsx.js';
 import { applyProposals, emptyProposal } from './proposals.js';
 
 const sample = fs.readFileSync(new URL('../../sample-data/ssis/LoadWorkOrders.dtsx', import.meta.url), 'utf8');
@@ -48,7 +48,7 @@ test('the sample package: entities, keys and relationships from SQL, sources, lo
   ]);
   assert.match(r.relationships[1].via, /joined on ASSETNUM, SITEID/);
   assert.match(r.relationships[3].via, /lookup "Lookup date"/);
-  assert.deepEqual(r.notes, []);
+  assert.deepEqual(r.notes, ['1 script found; its code is under Package source and isn\'t used for the model.']);
 });
 
 test('proposing against a schema: existing tables are reused, the rest become entities with keys', () => {
@@ -104,4 +104,68 @@ test('older packages, SQL in variables and unreadable files', () => {
   assert.match(r.notes[0], /variable/);
   assert.throws(() => parseDtsx('<html><body>hi</body></html>'), /SSIS package/);
   assert.throws(() => parseDtsx('not xml <'), /readable|SSIS/);
+});
+
+test('package source: connections, queries, variables, expressions and scripts', () => {
+  const { source } = parseDtsx(sample);
+  assert.deepEqual(source.package.protection, 'Do not save sensitive data');
+  assert.equal(source.package.encryptedAll, false);
+  assert.deepEqual(source.connections.map((c) => [c.name, c.server, c.database]), [['Maximo', 'maximo-db', 'MAXIMO'], ['Warehouse', 'dw-db', 'WaterDW']]);
+  assert.match(source.connections[1].connectionString, /Password=••••;/);
+  assert.ok(!JSON.stringify(source).includes('NotARealPassword1'), 'no password leaves the parser');
+
+  const byWhere = Object.fromEntries(source.queries.map((q) => [q.where, q]));
+  const purge = byWhere['Execute SQL task "Purge staging"'];
+  assert.equal(purge.connection, 'Warehouse', 'Execute SQL connections are found by DTSID');
+  assert.equal(purge.variable, 'User::PurgeSql');
+  assert.match(purge.sql, /^DELETE FROM stg\.WorkOrder/);
+  const src = byWhere['"Work orders" in data flow "Load FactWorkOrder"'];
+  assert.equal(src.kind, 'Source query');
+  assert.equal(src.connection, 'Maximo');
+  assert.match(src.expression, /@\[User::MinReportDate\]/, 'the run-time expression is attached');
+  assert.equal(byWhere['"Lookup date" in data flow "Load FactWorkOrder"'].table, 'dbo.DimDate');
+  assert.equal(byWhere['"FactWorkOrder" in data flow "Load FactWorkOrder"'].kind, 'Destination table');
+  assert.deepEqual(source.queries.map((q) => q.kind), ['Execute SQL', 'Execute SQL', 'Source query', 'Lookup query', 'Lookup query', 'Destination table']);
+
+  assert.deepEqual(source.variables.map((v) => [v.name, Boolean(v.expression)]), [['User::MinReportDate', true], ['User::PurgeSql', false]]);
+  assert.deepEqual(source.expressions.map((x) => [x.where, x.property]), [['Load FactWorkOrder', '[Work orders].[SqlCommand]']]);
+  assert.deepEqual(source.scripts.map((x) => [x.kind, x.where, x.language, x.files.map((f) => f.name)]), [['Script task', '"Log start"', 'CSharp', ['ScriptMain.cs']]]);
+  assert.match(source.scripts[0].files[0].code, /FireInformation/);
+
+  const script = packageSqlScript(source, { now: new Date('2026-12-06T00:00:00Z') });
+  assert.match(script, /^-- SQL from SSIS package LoadWorkOrders\n-- Extracted by ERD Explorer on 2026-12-06/);
+  assert.match(script, /-- =====  Execute SQL: Execute SQL task "Purge staging"\n-- Connection: Warehouse \(dw-db \/ WaterDW\)\n-- From variable User::PurgeSql\nDELETE FROM stg\.WorkOrder[^\n]*;\nGO/);
+  assert.match(script, /-- At run time this is replaced by the expression:\n-- "SELECT w\.WONUM/);
+  assert.match(script, /-- Table: dbo\.FactWorkOrder/);
+  assert.equal((script.match(/^GO$/gm) ?? []).length, 5);
+});
+
+test('connection strings, script components, file and encrypted packages', () => {
+  assert.deepEqual(connectionParts('Server=tcp:x.database.windows.net;Database=Sales;Uid=me;Pwd=secret;'), {
+    server: 'tcp:x.database.windows.net', database: 'Sales', provider: null, connectionString: 'Server=tcp:x.database.windows.net;Database=Sales;Uid=me;Pwd=••••;',
+  });
+  const pkg = `<DTS:Executable xmlns:DTS="www.microsoft.com/SqlServer/Dts" DTS:ExecutableType="Microsoft.Package" DTS:ObjectName="P">
+    <DTS:ConnectionManagers><DTS:ConnectionManager DTS:refId="Package.ConnectionManagers[Script]" DTS:CreationName="FILE" DTS:ObjectName="Script">
+      <DTS:ObjectData><DTS:ConnectionManager DTS:ConnectionString="C:\\etl\\load.sql" /></DTS:ObjectData></DTS:ConnectionManager></DTS:ConnectionManagers>
+    <DTS:Executables>
+      <DTS:Executable DTS:ExecutableType="Microsoft.ExecuteSQLTask" DTS:ObjectName="Run file"><DTS:ObjectData>
+        <SQLTask:SqlTaskData xmlns:SQLTask="www.microsoft.com/sqlserver/dts/tasks/sqltask" SQLTask:SqlStatementSourceType="FileConnection" SQLTask:SqlStatementSource="Script" />
+      </DTS:ObjectData></DTS:Executable>
+      <DTS:Executable DTS:ExecutableType="Microsoft.Pipeline" DTS:ObjectName="Flow"><DTS:ObjectData><pipeline><components>
+        <component componentClassID="Microsoft.ManagedComponentHost" name="Clean names">
+          <properties><property name="UserComponentTypeName">Microsoft.ScriptComponentHost</property><property name="ScriptLanguage">CSharp</property>
+            <property name="SourceCode" isArray="true"><arrayElements arrayElementCount="4">
+              <arrayElement dataType="System.String">main.cs</arrayElement><arrayElement dataType="System.String">public class ScriptMain { }</arrayElement>
+              <arrayElement dataType="System.String">Properties\\AssemblyInfo.cs</arrayElement><arrayElement dataType="System.String">[assembly: x]</arrayElement>
+            </arrayElements></property></properties>
+        </component></components></pipeline></DTS:ObjectData></DTS:Executable>
+    </DTS:Executables></DTS:Executable>`;
+  const { source } = parseDtsx(pkg);
+  assert.deepEqual(source.connections[0], { name: 'Script', type: 'FILE', file: 'C:\\etl\\load.sql', server: null, database: null, provider: null, connectionString: null });
+  assert.match(source.queries[0].note, /read at run time from the file in connection "Script"/);
+  assert.deepEqual(source.scripts.map((x) => [x.kind, x.language, x.files.map((f) => f.name)]), [['Script component', 'CSharp', ['main.cs']]]);
+
+  const locked = parseDtsx(`<DTS:Executable xmlns:DTS="www.microsoft.com/SqlServer/Dts" DTS:ExecutableType="Microsoft.Package" DTS:ObjectName="L" DTS:ProtectionLevel="3"><EncryptedData>abc</EncryptedData></DTS:Executable>`);
+  assert.equal(locked.source.package.encryptedAll, true);
+  assert.match(locked.notes[0], /encrypted \(Encrypt all data with password\)/);
 });

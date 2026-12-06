@@ -17,7 +17,8 @@ import { IDENT, proposedTableId, validateProposal, upsertEntity } from './propos
 
 const ARRAYS = new Set([
   'Executable', 'ConnectionManager', 'component', 'property', 'input', 'output', 'inputColumn', 'outputColumn',
-  'externalMetadataColumn', 'path', 'connection', 'SqlTaskData', 'pipeline',
+  'externalMetadataColumn', 'path', 'connection', 'SqlTaskData', 'pipeline', 'Variable', 'PropertyExpression',
+  'ScriptProject', 'ProjectItem', 'arrayElement',
 ]);
 const parser = new XMLParser({
   ignoreAttributes: false,
@@ -275,20 +276,107 @@ const colOf = (el) => ({
 });
 const lineageOf = (el) => el['@lineageId'] ?? el['@id'];
 
-/** Every data flow and SQL statement in the package, with the name of the task it is in. */
+/**
+ * Everything of interest in the package, with the name of the task it is in:
+ * data flows, Execute SQL statements, variables, property expressions and scripts.
+ */
 function collect(node, task, out) {
   if (Array.isArray(node)) {
     for (const n of node) collect(n, task, out);
     return;
   }
   if (!node || typeof node !== 'object') return;
-  const here = node['@ObjectName'] && (node['@ExecutableType'] || node['@CreationName']) ? node['@ObjectName'] : task;
+  const isTask = Boolean(node['@ExecutableType']);
+  const here = isTask && node['@ObjectName'] ? node['@ObjectName'] : task;
+  if (isTask && /ScriptTask/i.test(node['@ExecutableType'])) {
+    // SSIS 2012+ keeps the script's source files as text in the package.
+    const project = arr(node.ObjectData?.ScriptProject)[0];
+    out.scripts.push({ kind: 'Script task', where: `"${here}"`, language: project?.['@Language'] ?? null, files: scriptFiles(project) });
+  }
   for (const [k, v] of Object.entries(node)) {
     if (k === 'pipeline') for (const p of arr(v)) out.flows.push({ task: here, pipeline: p });
     else if (k === 'SqlTaskData') {
-      for (const t of arr(v)) if (t['@SqlStatementSource']) out.sql.push({ task: here, sql: t['@SqlStatementSource'] });
+      for (const t of arr(v)) {
+        out.sql.push({
+          task: here,
+          sql: t['@SqlStatementSource'] ?? '',
+          connection: t['@Connection'] ?? null,
+          sourceType: t['@SqlStatementSourceType'] ?? 'DirectInput',
+        });
+      }
+    } else if (k === 'Variables') {
+      for (const x of arr(v?.Variable)) {
+        out.variables.push({
+          scope: here,
+          name: `${x['@Namespace'] ?? 'User'}::${x['@ObjectName']}`,
+          value: text(x.VariableValue),
+          expression: String(x['@EvaluateAsExpression']).toLowerCase() === 'true' ? x['@Expression'] ?? null : null,
+        });
+      }
+    } else if (k === 'PropertyExpression') {
+      for (const x of arr(v)) out.expressions.push({ where: here, property: x['@Name'], expression: text(x) });
     } else collect(v, here, out);
   }
+}
+
+const CODE_FILE = /\.(cs|vb)$/i;
+const isGenerated = (name) => /(AssemblyInfo|\.Designer)\.(cs|vb)$/i.test(name);
+
+/** Source files of a script task's project: [{ name, code }]. */
+function scriptFiles(project) {
+  return arr(project?.ProjectItem)
+    .map((i) => ({ name: i['@Name'] ?? 'script', code: text(i) }))
+    .filter((f) => CODE_FILE.test(f.name) && !isGenerated(f.name) && f.code.trim());
+}
+
+/** Source files of a script component (its SourceCode property holds name, code, name, code…). */
+function componentScriptFiles(component) {
+  const prop = arr(component.properties?.property).find((p) => p['@name'] === 'SourceCode');
+  const items = arr(prop?.arrayElements?.arrayElement).map(text);
+  const files = [];
+  for (let i = 0; i + 1 < items.length; i += 2) files.push({ name: items[i], code: items[i + 1] });
+  return files.filter((f) => CODE_FILE.test(f.name) && !isGenerated(f.name) && f.code.trim());
+}
+
+const PROTECTION = {
+  0: 'Do not save sensitive data',
+  1: 'Encrypt sensitive data with user key',
+  2: 'Encrypt sensitive data with password',
+  3: 'Encrypt all data with password',
+  4: 'Encrypt all data with user key',
+  5: 'Rely on server storage for encryption',
+};
+
+/** Server, database and provider from a connection string, with passwords masked. */
+export function connectionParts(cs) {
+  const parts = {};
+  for (const piece of String(cs ?? '').split(';')) {
+    const i = piece.indexOf('=');
+    if (i > 0) parts[piece.slice(0, i).trim().toLowerCase()] = piece.slice(i + 1).trim();
+  }
+  const pick = (...keys) => keys.map((k) => parts[k]).find(Boolean) ?? null;
+  return {
+    server: pick('data source', 'server', 'address', 'addr', 'network address', 'host'),
+    database: pick('initial catalog', 'database'),
+    provider: pick('provider', 'driver'),
+    connectionString: String(cs ?? '').replace(/((?:password|pwd)\s*=\s*)[^;]*/gi, '$1••••'),
+  };
+}
+
+/** The package's connection managers, findable by name, refId or DTSID. */
+function connectionsOf(root) {
+  const list = [];
+  const byRef = new Map();
+  for (const cm of arr(root.ConnectionManagers?.ConnectionManager)) {
+    const inner = arr(cm.ObjectData?.ConnectionManager)[0] ?? {};
+    const cs = inner['@ConnectionString'] ?? '';
+    const type = cm['@CreationName'] ?? null;
+    const file = /^(FLATFILE|FILE|EXCEL)/i.test(type ?? '') ? cs : null;
+    const c = { name: cm['@ObjectName'], type, ...(file ? { file, server: null, database: null, provider: null, connectionString: null } : connectionParts(cs)) };
+    list.push(c);
+    for (const key of [cm['@refId'], cm['@DTSID'], cm['@ObjectName'], `{${cm['@ObjectName']}}`]) if (key) byRef.set(String(key).toLowerCase(), c);
+  }
+  return { list, find: (ref) => (ref ? byRef.get(String(ref).toLowerCase()) ?? null : null) };
 }
 
 /**
@@ -376,10 +464,33 @@ export function parseDtsx(xml) {
     }
   };
 
-  const found = { flows: [], sql: [] };
+  const found = { flows: [], sql: [], variables: [], expressions: [], scripts: [] };
   collect(root, root['@ObjectName'] ?? 'Package', found);
+  const connections = connectionsOf(root);
+  const variable = (ref) => {
+    if (!ref) return null;
+    const name = String(ref).replace(/^@\[|\]$/g, '');
+    return found.variables.find((v) => v.name.toLowerCase() === name.toLowerCase() || v.name.split('::')[1]?.toLowerCase() === name.toLowerCase()) ?? null;
+  };
+  const expressionFor = (task, property) =>
+    found.expressions.find((x) => x.where === task && x.property.toLowerCase() === property.toLowerCase())?.expression ?? null;
+  const connectionName = (ref) => connections.find(ref)?.name ?? (ref ? String(ref) : null);
+  // What the package runs, for the source view.
+  const queries = [];
 
-  for (const { task, sql } of found.sql) fromSql(sql, `Execute SQL task "${task}"`);
+  for (const { task, sql: statement, connection, sourceType } of found.sql) {
+    const base = { kind: 'Execute SQL', where: `Execute SQL task "${task}"`, connection: connectionName(connection), expression: expressionFor(task, 'SqlStatementSource') };
+    if (/^variable$/i.test(sourceType)) {
+      const v = variable(statement);
+      queries.push({ ...base, sql: v?.value || null, variable: statement, variableExpression: v?.expression ?? null, note: v ? null : `The statement is in variable ${statement}, which isn't in the package.` });
+      if (v?.value) fromSql(v.value, `Execute SQL task "${task}"`);
+    } else if (/^file/i.test(sourceType)) {
+      queries.push({ ...base, sql: null, note: `The statement is read at run time from the file in connection "${connectionName(statement)}".` });
+    } else {
+      queries.push({ ...base, sql: statement || null });
+      if (statement) fromSql(statement, `Execute SQL task "${task}"`);
+    }
+  }
 
   for (const { task, pipeline } of found.flows) {
     const components = arr(pipeline.components?.component);
@@ -391,9 +502,30 @@ export function parseDtsx(xml) {
       const role = roleOf(c, p);
       const label = `"${c['@name']}" in data flow "${task}"`;
       const outputs = arr(c.outputs?.output).filter((o) => String(o['@isErrorOut']).toLowerCase() !== 'true');
+      const where = `"${c['@name']}" in data flow "${task}"`;
+      const conn = connectionName(arr(c.connections?.connection)[0]?.['@connectionManagerRefId'] ?? arr(c.connections?.connection)[0]?.['@connectionManagerID']);
+      const exprFor = (prop) => expressionFor(task, `[${c['@name']}].[${prop}]`);
+      if (/script\s*component/i.test(`${p.UserComponentTypeName ?? ''} ${c['@componentClassID'] ?? ''} ${c['@description'] ?? ''}`)) {
+        found.scripts.push({ kind: 'Script component', where, language: p.ScriptLanguage || null, files: componentScriptFiles(c) });
+      }
       if (role === 'source') {
-        const sql = p.SqlCommand || '';
-        const direct = tableName(p.OpenRowset || p.TableOrViewName || '');
+        const sqlVar = p.SqlCommandVariable ? variable(p.SqlCommandVariable) : null;
+        const tableVar = p.OpenRowsetVariable ? variable(p.OpenRowsetVariable) : null;
+        const sql = p.SqlCommand || sqlVar?.value || '';
+        const direct = tableName(p.OpenRowset || p.TableOrViewName || tableVar?.value || '');
+        queries.push({
+          kind: sql ? 'Source query' : direct ? 'Source table' : 'Source',
+          where,
+          connection: conn,
+          sql: sql || (direct ? `SELECT * FROM ${direct.qualified}` : null),
+          table: direct?.qualified ?? null,
+          variable: p.SqlCommandVariable || p.OpenRowsetVariable || null,
+          variableExpression: (sqlVar ?? tableVar)?.expression ?? null,
+          expression: exprFor('SqlCommand') ?? exprFor('OpenRowset'),
+          note: sql || direct ? null : (p.SqlCommandVariable || p.OpenRowsetVariable)
+            ? `Reads from variable ${p.SqlCommandVariable || p.OpenRowsetVariable}, which isn't in the package.`
+            : 'No table or SQL command (for example a file source).',
+        });
         const fromSqlCols = sql ? selectColumns(sql) : new Map();
         if (sql) fromSql(sql, `source ${label}`);
         const target = direct ?? (sql ? tableRefs(sql)[0] : null);
@@ -415,6 +547,7 @@ export function parseDtsx(xml) {
       } else if (role === 'lookup') {
         const sql = p.SqlCommand || p.SqlCommandParam || '';
         const ref = tableName(p.OpenRowset || '') ?? (sql ? tableRefs(sql)[0] : null);
+        queries.push({ kind: 'Lookup query', where, connection: conn, sql: sql || (ref ? `SELECT * FROM ${ref.qualified}` : null), table: ref?.qualified ?? null, expression: exprFor('SqlCommand') });
         if (sql) fromSql(sql, `lookup ${label}`);
         if (!ref) {
           notes.push(`Lookup ${label} has no reference table it could read.`);
@@ -445,7 +578,18 @@ export function parseDtsx(xml) {
         if (!copies.some((x) => x.isKey) && joins.length === 1) addColumn(refEntity, { name: joins[0].refColumn }, { pk: true });
         lookups.push({ component: c, ref, joins, label });
       } else if (role === 'destination') {
-        const t = tableName(p.OpenRowset || p.TableOrViewName || '');
+        const tableVar = p.OpenRowsetVariable ? variable(p.OpenRowsetVariable) : null;
+        const t = tableName(p.OpenRowset || p.TableOrViewName || tableVar?.value || '');
+        queries.push({
+          kind: 'Destination table',
+          where,
+          connection: conn,
+          sql: null,
+          table: t?.qualified ?? null,
+          variable: p.OpenRowsetVariable || null,
+          expression: exprFor('OpenRowset'),
+          note: t ? null : 'Writes to a table named in a variable, or to a file.',
+        });
         if (!t) {
           notes.push(`Destination ${label} writes to a table named in a variable or a file, so it isn't proposed.`);
           continue;
@@ -494,13 +638,63 @@ export function parseDtsx(xml) {
     if (keys.length === 1) Object.assign(keys[0], { pk: true, nullable: false });
   }
 
-  if (!found.flows.length && !found.sql.length) notes.push('The package has no data flows or Execute SQL tasks to read.');
+  const level = root['@ProtectionLevel'] ?? '1';
+  const encryptedAll = ['3', '4'].includes(String(level)) || JSON.stringify(root).includes('"EncryptedData"');
+  if (encryptedAll) notes.push(`The package is encrypted (${PROTECTION[level] ?? 'encrypt all'}), so its contents can't be read. Save it with another protection level to import it.`);
+  else if (!found.flows.length && !found.sql.length) notes.push('The package has no data flows or Execute SQL tasks to read.');
+  if (found.scripts.length) {
+    const noCode = found.scripts.filter((x) => !x.files.length).length;
+    const one = found.scripts.length === 1;
+    notes.push(`${found.scripts.length} script${one ? '' : 's'} found; ${one ? 'its' : 'their'} code is under Package source and isn't used for the model${noCode ? ` (${noCode} stored only as compiled code, as older packages do)` : ''}.`);
+  }
   return {
     package: root['@ObjectName'] ?? null,
+    source: {
+      package: {
+        name: root['@ObjectName'] ?? null,
+        description: root['@Description'] ?? null,
+        creator: root['@CreatorName'] ?? null,
+        created: root['@CreationDate'] ?? null,
+        productVersion: root['@LastModifiedProductVersion'] ?? null,
+        protection: PROTECTION[level] ?? String(level),
+        encryptedAll,
+      },
+      connections: connections.list,
+      queries,
+      variables: found.variables,
+      expressions: found.expressions,
+      scripts: found.scripts,
+    },
     entities: [...entities.values()].map((e) => ({ ...e, columns: [...e.columns.values()].map(({ typed, ...c }) => c), origins: [...e.origins] })),
     relationships,
     notes,
   };
+}
+
+/** All of a package's SQL as one script, each statement headed by where it came from. */
+export function packageSqlScript(source, { now = new Date() } = {}) {
+  const conns = new Map((source.connections ?? []).map((c) => [c.name, c]));
+  const comment = (s) => String(s).split('\n').map((l) => `-- ${l}`.trimEnd()).join('\n');
+  const where = (q) => {
+    const c = conns.get(q.connection);
+    const at = c ? `${c.name}${c.server || c.database ? ` (${[c.server, c.database].filter(Boolean).join(' / ')})` : ''}` : q.connection ?? 'not set';
+    return `${q.kind}: ${q.where}\nConnection: ${at}`;
+  };
+  const out = [
+    comment(`SQL from SSIS package ${source.package?.name ?? ''}`.trim()),
+    comment(`Extracted by ERD Explorer on ${now.toISOString().slice(0, 10)}, as stored in the package (values set at run time are noted).`),
+    '',
+  ];
+  for (const q of source.queries ?? []) {
+    out.push(comment(`=====  ${where(q)}`));
+    if (q.variable) out.push(comment(`From variable ${q.variable}${q.variableExpression ? `, set by the expression: ${q.variableExpression}` : ''}`));
+    if (q.expression) out.push(comment(`At run time this is replaced by the expression:\n${q.expression}`));
+    if (q.note) out.push(comment(q.note));
+    if (q.sql) out.push(`${q.sql.trim().replace(/;?\s*$/, ';')}`, 'GO');
+    else if (q.table) out.push(comment(`Table: ${q.table}`));
+    out.push('');
+  }
+  return out.join('\n');
 }
 
 // --- proposal ----------------------------------------------------------------

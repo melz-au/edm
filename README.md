@@ -205,6 +205,29 @@ foreign key on its column; one from an existing table, or to a column the target
 doesn't have, is added as a drawn many-to-one relationship. Merge joins, tables
 named in variables and file sources aren't analysed; the dialog notes them.
 
+**Package source.** The import also shows what the package contains, on a
+**Package source** tab and, after **Add**, in its own dialog:
+
+- **Queries and tables:** source SQL commands (or the table or view a source
+  reads), lookup queries, Execute SQL statements and destination tables, each
+  with its task, component and connection. A statement held in a variable shows
+  the variable's value and expression; one read from a file at run time is
+  noted; a property expression that replaces it at run time is shown with it.
+- **Connections:** name, type, server, database and provider or file (the full
+  connection string on hover, passwords masked).
+- **Variables** (value and expression), **property expressions**, and
+  **scripts**: the C# or VB source of script tasks and script components.
+  Packages saved before SSIS 2012 store only compiled script code, which can't
+  be shown.
+
+**Copy** copies one statement; **Download all as .sql** saves every statement in
+one file, each headed by a comment saying where it came from. The source is kept
+with the data model (up to 20 packages), so it is there after saving and
+reopening: the **SSIS source** links in the Data model panel open it again, and
+**Remove from model** drops it. **Keep the package source only** keeps it without
+adding entities. A package encrypted as a whole (*Encrypt all with password/user
+key*) can't be read; the import says so.
+
 Try it with `sample-data/ssis/LoadWorkOrders.dtsx`.
 
 ### Star schemas
