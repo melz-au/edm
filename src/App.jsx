@@ -529,7 +529,13 @@ export default function App() {
     const placed = known ? placeNodes(graph.nodes, known.positions) : graph.nodes;
     setNodes(selected.size ? placed.map((n) => (selected.has(n.id) ? { ...n, selected: true } : n)) : placed);
     setEdges(graph.edges);
-    if (!known?.keepViewport) requestAnimationFrame(() => rf.fitView({ padding: 0.06, duration: 300 }));
+    if (known?.fitTo?.length) {
+      // Zoom to just these tables (e.g. those an import added), once React Flow has measured them.
+      const fitTo = known.fitTo.map((id) => ({ id }));
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => rf.fitView({ nodes: fitTo, padding: 0.2, duration: 400, maxZoom: 1.2 })),
+      );
+    } else if (!known?.keepViewport) requestAnimationFrame(() => rf.fitView({ padding: 0.06, duration: 300 }));
   }, [view, columnMode, rf, setNodes]);
 
   const autoLayout = () => {
@@ -2218,8 +2224,11 @@ export default function App() {
               const name = review.package ?? fileName ?? 'Package';
               const pkg = { id: Date.now().toString(36), name, file: fileName ?? null, importedAt: new Date().toISOString(), source: pkgSource };
               editProposal(validateProposal({ ...next, packages: [...(next.packages ?? []).filter((x) => x.name !== name), pkg] }));
-              // Existing tables stay put; zoom out to show the new ones placed beside them.
-              nextPositions.current = { positions: currentPositions() };
+              // Existing tables stay put; the canvas zooms to the new ones, placed below them.
+              const added = review.entities.filter((e) => e.status === 'new' && picked.entities.has(e.key)).map((e) => e.id);
+              nextPositions.current = added.length
+                ? { positions: currentPositions(), fitTo: added }
+                : { positions: currentPositions(), keepViewport: true };
               setDialog({ type: 'packageSource', id: pkg.id });
               setNotice(
                 picked.entities.size || picked.relationships.size
