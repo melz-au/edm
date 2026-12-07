@@ -13,7 +13,7 @@
 //
 // Used in the browser; no browser or Node APIs here.
 import { XMLParser } from 'fast-xml-parser';
-import { IDENT, proposedTableId, validateProposal, upsertEntity } from './proposals.js';
+import { IDENT, proposedTableId, setDerivation, validateProposal, upsertEntity } from './proposals.js';
 
 const ARRAYS = new Set([
   'Executable', 'ConnectionManager', 'component', 'property', 'input', 'output', 'inputColumn', 'outputColumn',
@@ -193,16 +193,64 @@ export function selectColumns(sql) {
   const only = refs.length === 1 ? refs[0] : null;
   const out = new Map();
   const item = new RegExp(String.raw`^(?:(${NAME})\s*\.\s*)?(${NAME})(?:\s+(?:AS\s+)?(${NAME}))?$`, 'i');
+  const aliased = new RegExp(String.raw`^([\s\S]+?)\s+(?:AS\s+)?(${NAME})$`, 'i');
+  const assigned = new RegExp(String.raw`^(${NAME})\s*=\s*([\s\S]+)$`);
   for (const part of splitTop(sel[1])) {
     const m = item.exec(part);
-    if (!m) continue;
-    const table = m[1] ? byAlias.get(unquote(m[1]).toLowerCase()) : only;
-    if (!table) continue;
-    const column = unquote(m[2]);
-    out.set((m[3] ? unquote(m[3]) : column).toLowerCase(), { table, column });
+    if (m) {
+      const table = m[1] ? byAlias.get(unquote(m[1]).toLowerCase()) : only;
+      if (!table) continue;
+      const column = unquote(m[2]);
+      out.set((m[3] ? unquote(m[3]) : column).toLowerCase(), { table, column });
+      continue;
+    }
+    // An expression: "expr AS name" or T-SQL's "name = expr". It is derived from the columns it reads.
+    const a = assigned.exec(part);
+    const e = a ? { expr: a[2], name: a[1] } : (() => {
+      const x = aliased.exec(part);
+      return x && /[(+\-*/|]|\bCASE\b/i.test(x[1]) ? { expr: x[1], name: x[2] } : null;
+    })();
+    if (!e) continue;
+    const derived = derivedFrom(e.expr.trim(), byAlias, only);
+    out.set(unquote(e.name).toLowerCase(), { derived: true, ...derived });
   }
   return out;
 }
+
+/**
+ * What an SQL expression reads: { expression, sources: [{ table, column }] }, with
+ * aliases in the expression replaced by table names (string literals untouched).
+ */
+function derivedFrom(expr, byAlias, only) {
+  const saved = [];
+  let masked = expr.replace(/N?'(?:[^']|'')*'/g, (m) => (saved.push(m), `\u0001${saved.length - 1}\u0002`));
+  const sources = [];
+  const add = (table, column) => {
+    if (!sources.some((x) => x.table.name === table.name && x.column.toLowerCase() === column.toLowerCase())) sources.push({ table, column });
+  };
+  masked = masked.replace(new RegExp(String.raw`(${NAME})\s*\.\s*(${NAME})(?!\s*\()`, 'g'), (m, q, c) => {
+    const table = byAlias.get(unquote(q).toLowerCase());
+    if (!table) return m;
+    add(table, unquote(c));
+    return `${table.name}.${unquote(c)}`;
+  });
+  // With one table, unqualified names that aren't functions or keywords are its columns.
+  if (only) {
+    for (const m of masked.matchAll(new RegExp(String.raw`(?<![.\w\u0001])(${NAME})(?!\s*[.(])`, 'g'))) {
+      const n = unquote(m[1]);
+      if (/^\d/.test(n) || SQL_WORDS.has(n.toLowerCase()) || n.toLowerCase() === only.name.toLowerCase()) continue;
+      add(only, n);
+    }
+  }
+  const expression = masked.replace(/\u0001(\d+)\u0002/g, (m, i) => saved[Number(i)]).replace(/\s+/g, ' ');
+  return { expression, sources };
+}
+
+const SQL_WORDS = new Set(['case', 'when', 'then', 'else', 'end', 'and', 'or', 'not', 'null', 'is', 'in', 'like', 'between',
+  'as', 'cast', 'convert', 'distinct', 'true', 'false', 'varchar', 'nvarchar', 'char', 'nchar', 'int', 'bigint', 'smallint',
+  'decimal', 'numeric', 'date', 'datetime', 'datetime2', 'bit', 'float', 'real', 'money', 'max', 'over', 'partition', 'by',
+  'order', 'asc', 'desc', 'rows', 'range', 'preceding', 'following', 'current', 'row', 'unbounded', 'year', 'month', 'day',
+  'hour', 'minute', 'second', 'dd', 'mm', 'yy', 'yyyy', 'hh', 'mi', 'ss', 'string', 'collate']);
 
 /** CREATE TABLE statements: columns, primary keys and foreign keys. */
 export function createTables(sql) {
@@ -465,6 +513,7 @@ export function parseDtsx(xml) {
   };
 
   const found = { flows: [], sql: [], variables: [], expressions: [], scripts: [] };
+  const derivations = []; // [{ table: key, column, rule, sources: [{ table: key, column }], via }]
   collect(root, root['@ObjectName'] ?? 'Package', found);
   const connections = connectionsOf(root);
   const variable = (ref) => {
@@ -542,7 +591,19 @@ export function parseDtsx(xml) {
           for (const oc of arr(o.outputColumns?.outputColumn)) {
             const col = colOf(oc);
             const mapped = fromSqlCols.get(String(col.name).toLowerCase());
-            const table = direct ?? mapped?.table ?? target;
+            if (mapped?.derived) {
+              // Not a column of any table: the columns it reads are, and it is derived from them.
+              // COALESCE / ISNULL / NULLIF of one column keeps that column's type.
+              const sameType = mapped.sources.length === 1 && /^\s*(COALESCE|ISNULL|NULLIF)\s*\(/i.test(mapped.expression);
+              for (const src of mapped.sources) addColumn(entity(src.table, `source ${label}`), { name: src.column, type: sameType ? col.type : undefined });
+              lineage.set(lineageOf(oc), {
+                role, component: c, table: null, column: col.name, outName: col.name,
+                derivation: { rule: mapped.expression, sources: mapped.sources.map((x) => ({ table: x.table.name, column: x.column })) },
+              });
+              continue;
+            }
+            // A column the select list doesn't explain isn't put on a table by guesswork.
+            const table = direct ?? mapped?.table ?? (fromSqlCols.size ? null : target);
             const column = direct ? external.get(oc['@externalMetadataColumnId']) ?? col.name : mapped?.column ?? col.name;
             if (table) addColumn(entity(table, `source ${label}`), { name: column, type: col.type });
             lineage.set(lineageOf(oc), { role, component: c, table: table?.name, column, outName: col.name });
@@ -620,10 +681,24 @@ export function parseDtsx(xml) {
         if (role === 'mergejoin') notes.push(`Merge join "${c['@name']}" in data flow "${task}" isn't analysed; check the relationship between its inputs by hand.`);
         // Anything else (derived columns, conversions, splits…): note its new columns and their expressions.
         flow.others.push(c['@name']);
+        const inputsByName = new Map(arr(c.inputs?.input).flatMap((i) => arr(i.inputColumns?.inputColumn)).map((ic) => [String(ic['@cachedName'] ?? '').toLowerCase(), lineageOf(ic)]));
         for (const o of outputs) {
           for (const oc of arr(o.outputColumns?.outputColumn)) {
             const op = props(oc);
-            lineage.set(lineageOf(oc), { role: 'other', component: c, column: oc['@name'], outName: oc['@name'], expression: op.FriendlyExpression || op.Expression || null });
+            const expression = op.FriendlyExpression || op.Expression || null;
+            // The input columns an expression names, traced back to their tables.
+            const sources = [];
+            if (expression) {
+              for (const m of expression.matchAll(/\[([^\]]+)\]|\b([A-Za-z_][\w]*)\b/g)) {
+                const up = lineage.get(inputsByName.get((m[1] ?? m[2]).toLowerCase()));
+                const src = up?.role === 'lookup' ? { table: up.table, column: up.copyFrom } : up?.table ? { table: up.table, column: up.column } : null;
+                if (src && !sources.some((x) => x.table === src.table && x.column === src.column)) sources.push(src);
+              }
+            }
+            lineage.set(lineageOf(oc), {
+              role: 'other', component: c, column: oc['@name'], outName: oc['@name'], expression,
+              derivation: expression ? { rule: expression, sources } : null,
+            });
           }
         }
       }
@@ -648,6 +723,23 @@ export function parseDtsx(xml) {
           const column = external.get(ic['@externalMetadataColumnId']) ?? ic['@cachedName'];
           relate({ table: d.table.name, column }, { table: up.table, column: up.copyFrom }, `lookup "${up.component['@name']}" in data flow "${task}"`);
           usedLookups.add(up.component);
+        }
+      }
+    }
+    // A destination column filled from an expression is derived.
+    for (const d of destinations) {
+      for (const input of d.inputs) {
+        const external = new Map(arr(input.externalMetadataColumns?.externalMetadataColumn).map((x) => [x['@refId'] ?? x['@id'], x['@name']]));
+        for (const ic of arr(input.inputColumns?.inputColumn)) {
+          const up = lineage.get(lineageOf(ic));
+          if (!up?.derivation) continue;
+          derivations.push({
+            table: keyOf(d.table.name),
+            column: external.get(ic['@externalMetadataColumnId']) ?? ic['@cachedName'],
+            rule: up.derivation.rule,
+            sources: up.derivation.sources.map((x) => ({ table: keyOf(x.table), column: x.column })),
+            via: `"${up.component['@name']}" in data flow "${task}"`,
+          });
         }
       }
     }
@@ -698,6 +790,7 @@ export function parseDtsx(xml) {
     },
     entities: [...entities.values()].map((e) => ({ ...e, columns: [...e.columns.values()].map(({ typed, ...c }) => c), origins: [...e.origins] })),
     relationships,
+    derivations,
     notes,
   };
 }
@@ -784,7 +877,26 @@ export function proposeFromDtsx(parsed, { source, scope, model, proposal }) {
       };
     })
     .filter(Boolean);
-  return { package: parsed.package, entities, relationships, notes: parsed.notes };
+  // Derived columns, on the entity they belong to; sources name the entity when it's known.
+  const derivations = (parsed.derivations ?? [])
+    .map((d, i) => {
+      const e = byKey.get(d.table);
+      if (!e) return null;
+      return {
+        key: `d${i}`,
+        id: e.id,
+        name: e.name,
+        column: columnIn(e, d.column) ?? safeName(d.column),
+        rule: d.rule,
+        sources: d.sources.map((x) => {
+          const src = byKey.get(x.table);
+          return { table: src?.id ?? x.table, column: src ? columnIn(src, x.column) ?? safeName(x.column) : x.column };
+        }),
+        via: d.via,
+      };
+    })
+    .filter(Boolean);
+  return { package: parsed.package, entities, relationships, derivations, notes: parsed.notes };
 }
 
 /**
@@ -823,5 +935,9 @@ export function applyDtsxProposal(proposal, scope, review, { entities: pickedEnt
   let next = proposal;
   for (const e of adding.values()) next = upsertEntity(next, scope, e);
   next = { ...next, relationships: [...(next.relationships ?? []), ...drawn] };
+  // Derived columns of the tables now in the model.
+  for (const d of review.derivations ?? []) {
+    if (onDiagram(d.id)) next = setDerivation(next, d.id, d.column, { rule: d.rule, sources: d.sources });
+  }
   return validateProposal(next);
 }

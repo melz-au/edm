@@ -93,7 +93,7 @@ test('the sample package becomes views, translated SQL and an INSERT per destina
   assert.match(script, /^-- Databricks SQL for Unity Catalog, converted from SSIS package LoadWorkOrders by ERD Explorer on 2026-12-06\./);
   assert.match(script, /DELETE FROM `main`\.`water_dw`\.`workorder` WHERE LoadDate < dateadd\(DAY, -30, current_timestamp\(\)\);/);
   assert.match(script, /CREATE TABLE IF NOT EXISTS `main`\.`water_dw`\.`dimsite`/);
-  assert.match(script, /CREATE OR REPLACE VIEW `main`\.`ssis`\.`v_work_orders` AS\nSELECT w\.WONUM, w\.ASSETNUM, w\.SITEID, w\.REPORTDATE, w\.ACTLABCOST\nFROM `maximo`\.`dbo`\.`workorder` w/);
+  assert.match(script, /CREATE OR REPLACE VIEW `main`\.`ssis`\.`v_work_orders` AS\nSELECT w\.WONUM, w\.ASSETNUM, w\.SITEID, w\.REPORTDATE, COALESCE\(w\.ACTLABCOST, 0\) AS ACTLABCOST\nFROM `maximo`\.`dbo`\.`workorder` w/);
   assert.match(script, /-- REVIEW: At run time an SSIS expression replaces this query/);
   assert.equal(items.find((i) => i.kind === 'Source query').review[0].rule, 'Expression');
   assert.match(script, /CREATE OR REPLACE VIEW `main`\.`ssis`\.`v_lookup_asset` AS\nSELECT AssetKey, AssetNum FROM `main`\.`water_dw`\.`dimasset`;/);

@@ -84,13 +84,13 @@ CREATE TABLE dbo.DimAsset (
       </DTS:ObjectData>
     </DTS:Executable>
     <DTS:Executable DTS:refId="Package\Load FactWorkOrder" DTS:CreationName="Microsoft.Pipeline" DTS:ExecutableType="Microsoft.Pipeline" DTS:ObjectName="Load FactWorkOrder">
-      <DTS:PropertyExpression DTS:Name="[Work orders].[SqlCommand]">"SELECT w.WONUM, w.ASSETNUM, w.SITEID, w.REPORTDATE, w.ACTLABCOST FROM dbo.WORKORDER w JOIN dbo.ASSET a ON a.ASSETNUM = w.ASSETNUM AND a.SITEID = w.SITEID WHERE w.ISTASK = 0 AND w.REPORTDATE &gt;= '" + (DT_WSTR, 30) @[User::MinReportDate] + "'"</DTS:PropertyExpression>
+      <DTS:PropertyExpression DTS:Name="[Work orders].[SqlCommand]">"SELECT w.WONUM, w.ASSETNUM, w.SITEID, w.REPORTDATE, COALESCE(w.ACTLABCOST, 0) AS ACTLABCOST FROM dbo.WORKORDER w JOIN dbo.ASSET a ON a.ASSETNUM = w.ASSETNUM AND a.SITEID = w.SITEID WHERE w.ISTASK = 0 AND w.REPORTDATE &gt;= '" + (DT_WSTR, 30) @[User::MinReportDate] + "'"</DTS:PropertyExpression>
       <DTS:ObjectData>
         <pipeline version="1">
           <components>
             <component refId="Package\Load FactWorkOrder\Work orders" componentClassID="Microsoft.OLEDBSource" name="Work orders">
               <properties>
-                <property name="SqlCommand">SELECT w.WONUM, w.ASSETNUM, w.SITEID, w.REPORTDATE, w.ACTLABCOST
+                <property name="SqlCommand">SELECT w.WONUM, w.ASSETNUM, w.SITEID, w.REPORTDATE, COALESCE(w.ACTLABCOST, 0) AS ACTLABCOST
 FROM dbo.WORKORDER w
 JOIN dbo.ASSET a ON a.ASSETNUM = w.ASSETNUM AND a.SITEID = w.SITEID
 WHERE w.ISTASK = 0</property>

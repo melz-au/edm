@@ -40,6 +40,8 @@ test('the sample package: entities, keys and relationships from SQL, sources, lo
   assert.deepEqual([pk('DimSite'), pk('DimAsset'), pk('DimDate'), pk('FactWorkOrder'), pk('WORKORDER')], [['SiteKey'], ['AssetKey'], ['DateKey'], ['WorkOrderKey'], []]);
   assert.deepEqual(byName.WORKORDER.columns.map((c) => c.name), ['ASSETNUM', 'SITEID', 'WONUM', 'REPORTDATE', 'ACTLABCOST'], 'source columns land on their own table');
   assert.deepEqual(byName.WORKORDER.columns[0].type, { base: 'string', length: 30 }, 'the declared type wins over the join guess');
+  assert.deepEqual(byName.WORKORDER.columns.find((c) => c.name === 'ACTLABCOST').type, { base: 'decimal', precision: 18, scale: 2 }, 'COALESCE of one column keeps its type');
+  assert.deepEqual(r.derivations.map((d) => [d.table, d.column, d.rule]), [['factworkorder', 'LabourCost', 'COALESCE(WORKORDER.ACTLABCOST, 0)']]);
   assert.deepEqual(r.relationships.map((x) => `${x.from.table}.${x.from.column}>${x.to.table}.${x.to.column}`), [
     'dimasset.SiteKey>dimsite.SiteKey',
     'workorder.ASSETNUM>asset.ASSETNUM',
@@ -168,4 +170,35 @@ test('connection strings, script components, file and encrypted packages', () =>
   const locked = parseDtsx(`<DTS:Executable xmlns:DTS="www.microsoft.com/SqlServer/Dts" DTS:ExecutableType="Microsoft.Package" DTS:ObjectName="L" DTS:ProtectionLevel="3"><EncryptedData>abc</EncryptedData></DTS:Executable>`);
   assert.equal(locked.source.package.encryptedAll, true);
   assert.match(locked.notes[0], /encrypted \(Encrypt all data with password\)/);
+});
+
+test('expression columns are derived, not put on the first table', () => {
+  const pkg = `<DTS:Executable xmlns:DTS="www.microsoft.com/SqlServer/Dts" DTS:ExecutableType="Microsoft.Package" DTS:ObjectName="P"><DTS:Executables>
+  <DTS:Executable DTS:ExecutableType="Microsoft.Pipeline" DTS:ObjectName="F"><DTS:ObjectData><pipeline><components>
+    <component componentClassID="Microsoft.OLEDBSource" name="Src"><properties><property name="SqlCommand">SELECT c.CustomerID, COALESCE(c.MobilePhone, c.HomePhone, 'none') AS ContactPhone, FullName = c.FirstName + ' ' + c.LastName FROM dbo.Customer c LEFT JOIN dbo.Address a ON a.CustomerID = c.CustomerID</property></properties>
+      <outputs><output name="out"><outputColumns><outputColumn name="CustomerID" dataType="i4" lineageId="L1"/><outputColumn name="ContactPhone" dataType="wstr" length="20" lineageId="L2"/><outputColumn name="FullName" dataType="wstr" lineageId="L3"/></outputColumns></output></outputs></component>
+    <component componentClassID="Microsoft.DerivedColumn" name="Add code"><inputs><input><inputColumns><inputColumn cachedName="CustomerID" lineageId="L1"/></inputColumns></input></inputs><outputs><output name="o"><outputColumns>
+        <outputColumn name="CustomerCode" dataType="wstr" lineageId="L4"><properties><property name="FriendlyExpression">"C-" + (DT_WSTR,10)[CustomerID]</property></properties></outputColumn></outputColumns></output></outputs></component>
+    <component componentClassID="Microsoft.OLEDBDestination" name="Dst"><properties><property name="OpenRowset">[dbo].[DimCustomer]</property></properties>
+      <inputs><input name="in"><inputColumns><inputColumn cachedName="CustomerID" lineageId="L1" externalMetadataColumnId="E1"/><inputColumn cachedName="ContactPhone" lineageId="L2" externalMetadataColumnId="E2"/><inputColumn cachedName="FullName" lineageId="L3" externalMetadataColumnId="E3"/><inputColumn cachedName="CustomerCode" lineageId="L4" externalMetadataColumnId="E4"/></inputColumns>
+      <externalMetadataColumns><externalMetadataColumn refId="E1" name="CustomerID" dataType="i4"/><externalMetadataColumn refId="E2" name="ContactPhone" dataType="wstr" length="20"/><externalMetadataColumn refId="E3" name="FullName" dataType="wstr"/><externalMetadataColumn refId="E4" name="Code" dataType="wstr"/></externalMetadataColumns></input></inputs></component>
+  </components></pipeline></DTS:ObjectData></DTS:Executable></DTS:Executables></DTS:Executable>`;
+  const r = parseDtsx(pkg);
+  const cols = (n) => r.entities.find((e) => e.name === n).columns.map((c) => c.name);
+  assert.deepEqual(cols('Customer'), ['CustomerID', 'MobilePhone', 'HomePhone', 'FirstName', 'LastName'], 'the columns an expression reads, not the expression');
+  assert.deepEqual(cols('DimCustomer'), ['CustomerID', 'ContactPhone', 'FullName', 'Code']);
+  assert.deepEqual(r.derivations.map((d) => [d.table, d.column, d.rule, d.sources.map((x) => `${x.table}.${x.column}`)]), [
+    ['dimcustomer', 'ContactPhone', "COALESCE(Customer.MobilePhone, Customer.HomePhone, 'none')", ['customer.MobilePhone', 'customer.HomePhone']],
+    ['dimcustomer', 'FullName', "Customer.FirstName + ' ' + Customer.LastName", ['customer.FirstName', 'customer.LastName']],
+    ['dimcustomer', 'Code', '"C-" + (DT_WSTR,10)[CustomerID]', ['customer.CustomerID']],
+  ]);
+
+  const review = proposeFromDtsx(r, { source: 'uc', scope: 'main.dw', model: { tables: [], relationships: [] }, proposal: emptyProposal() });
+  const next = applyDtsxProposal(emptyProposal(), 'main.dw', review, { entities: new Set(review.entities.map((e) => e.key)), relationships: new Set() });
+  assert.deepEqual(next.derivations['main.dw.DimCustomer'].ContactPhone, {
+    rule: "COALESCE(Customer.MobilePhone, Customer.HomePhone, 'none')",
+    sources: [{ table: 'main.dw.Customer', column: 'MobilePhone' }, { table: 'main.dw.Customer', column: 'HomePhone' }],
+  });
+  const onlyFact = applyDtsxProposal(emptyProposal(), 'main.dw', review, { entities: new Set(), relationships: new Set() });
+  assert.deepEqual(onlyFact.derivations, {}, 'derivations of tables left out are not added');
 });
