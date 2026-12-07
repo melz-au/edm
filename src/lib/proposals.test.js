@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  emptyProposal,
   applyProposals,
   addGroup,
   deleteGroup,
@@ -379,7 +380,7 @@ test('entity metadata is cleaned, saved, follows renames and goes with removed p
   assert.equal(renamed.meta['maximo.service_request'], undefined);
   assert.equal(removeEntity(renamed, 'maximo', 'customer_request').meta['maximo.customer_request'], undefined);
   assert.deepEqual(Object.keys(retargetContent(p, 'maximo', 'main.maximo').meta), ['main.maximo.service_request']);
-  assert.throws(() => validateProposal({ meta: {}, included: Array.from({ length: 501 }, (_, i) => `x.t${i}`) }), /at most 500/);
+  assert.throws(() => validateProposal({ meta: {}, included: Array.from({ length: 2001 }, (_, i) => `x.t${i}`) }), /at most 2000/);
 });
 
 test('anchors pin a line end to a connection point and follow renames', () => {
@@ -445,4 +446,18 @@ test('derived columns: set, cleaned, follow renames and removals', () => {
   assert.deepEqual(renameDerivedColumns(p.derivations, 'maximo.service_request', {}, new Set()), {}, 'a removed column loses its derivation');
   const moved = retargetContent(p, 'maximo', 'main.maximo');
   assert.deepEqual(moved.derivations['main.maximo.service_request'].assetnum.sources, [{ table: 'main.maximo.asset', column: 'code' }]);
+});
+
+test('many imported packages fit: 21 copies of the sample package', async () => {
+  const fs = await import('node:fs');
+  const { applyDtsxProposal, parseDtsx, proposeFromDtsx } = await import('./dtsx.js');
+  const xml = fs.readFileSync(new URL('../../sample-data/ssis/LoadWorkOrders.dtsx', import.meta.url), 'utf8');
+  let p = emptyProposal();
+  for (let i = 1; i <= 21; i++) {
+    const parsed = parseDtsx(xml.replace('DTS:ObjectName="LoadWorkOrders"', `DTS:ObjectName="Load${i}"`));
+    const review = proposeFromDtsx(parsed, { source: 'uc', scope: 'blank', model: { tables: [] }, proposal: p });
+    const next = applyDtsxProposal(p, 'blank', review, { entities: new Set(review.entities.map((e) => e.key)), relationships: new Set(review.relationships.map((r) => r.key)) });
+    p = validateProposal({ ...next, packages: [...next.packages, { id: `p${i}`, name: parsed.package, source: parsed.source }] });
+  }
+  assert.equal(p.packages.length, 21);
 });

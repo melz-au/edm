@@ -63,3 +63,14 @@ test('composite primary keys keep their key order (pkSeq)', async () => {
   }]);
   assert.deepEqual(uc.tables[0].columns.map((c) => [c.name, c.pkSeq]), [['line_no', 2], ['order_id', 1]]);
 });
+
+test('saves send imported package sources once; later saves keep them by reference', async () => {
+  const { withKeptSources } = await import('./datamodels.js');
+  const stored = { packages: [{ id: 'a', name: 'A', source: { queries: [1] } }] };
+  const sent = { packages: [{ id: 'a', name: 'A', keepSource: true }, { id: 'b', name: 'B', source: { queries: [2] } }, { id: 'c', name: 'C', keepSource: true }] };
+  assert.deepEqual(withKeptSources(sent, stored).packages, [
+    { id: 'a', name: 'A', source: { queries: [1] } },
+    { id: 'b', name: 'B', source: { queries: [2] } },
+    { id: 'c', name: 'C', source: null },
+  ]);
+});
