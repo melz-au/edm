@@ -12,6 +12,15 @@ configuration.
   of related tables and unrelated tables are packed into rows sized to the
   window's shape. With columns hidden, long chains can flow top-to-bottom. Use
   the re-layout button (⟲) after resizing the window.
+- **Tidy up diagram** (in the sidebar, or ✦ in the diagram controls) searches for
+  the tidiest arrangement. For each group of linked tables it tries many
+  layouts: left-to-right and top-to-bottom, three ranking methods, two spacings
+  and several table orders. It keeps the one with the fewest crossing lines,
+  then the fewest lines running over other tables, then the shortest lines.
+  Tables in a group are kept together, so no other table lands inside the
+  group's box. Lineage lines count too while they are shown. A notice reports
+  the crossings before and after, with **Undo**. In a saved model the new
+  arrangement is saved like any move.
 - Hover or select a table to highlight its relationships. The details panel lists
   its columns, the tables it references and the tables that reference it.
 - You can show all columns, keys only, or table names only.

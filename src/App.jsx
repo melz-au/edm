@@ -33,7 +33,7 @@ import Approvals from './pages/Approvals.jsx';
 import Writeback from './pages/Writeback.jsx';
 import UploadCsv from './pages/UploadCsv.jsx';
 import { api, sourceTableName } from './lib/api.js';
-import { CONCEPT_HEIGHT, CONCEPT_WIDTH, NODE_WIDTH, buildGraph, lineageHandles, nodeHeight, sideHandles, visibleColumns } from './lib/layout.js';
+import { CONCEPT_HEIGHT, CONCEPT_WIDTH, NODE_WIDTH, buildGraph, lineageHandles, nodeHeight, sideHandles, tidyLayout, visibleColumns } from './lib/layout.js';
 import { LEVELS, deriveView } from './lib/modelLevels.js';
 import { applyStarFix, checkStarSchema, roleSuggestions, starTemplate, surrogateOf } from './lib/star.js';
 import {
@@ -539,6 +539,73 @@ export default function App() {
       setDirty(true);
       setRevision((r) => r + 1);
     }
+  };
+
+  // Tidy up: searches many arrangements for the one with the fewest crossing
+  // lines (and lines over other tables), keeping user-defined groups together.
+  const [tidying, setTidying] = useState(false);
+  const tidyUp = () => {
+    if (!view?.tables.length || tidying) return;
+    setTidying(true);
+    setNotice('Tidying up…');
+    // Let the notice paint before the search, which can take a second or so.
+    setTimeout(() => {
+      try {
+        const box = canvasRef.current?.getBoundingClientRect();
+        const before = currentPositions();
+        // Lineage lines are laid out by too while they're shown.
+        const links =
+          showLineage || lineageFocus
+            ? Object.entries(proposal.derivations ?? {}).flatMap(([table, cols]) =>
+                Object.values(cols).flatMap((d) => d.sources.map((src) => ({ from: src.table, to: table }))),
+              )
+            : [];
+        const result = tidyLayout(view, {
+          columnMode,
+          viewport: box && { width: box.width, height: box.height },
+          groups: proposal.groups ?? [],
+          links,
+          current: before,
+        });
+        nextPositions.current = { positions: result.positions };
+        layout();
+        const changed = savedModel || proposal.tables.length;
+        if (changed) {
+          setDirty(true);
+          setRevision((r) => r + 1);
+        }
+        const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+        const { after, before: was } = result;
+        const summary = `${plural(after.crossings, 'line crossing')}${after.throughTables ? `, ${plural(after.throughTables, 'line')} over other tables` : ''}`;
+        const previously = was
+          ? ` (was ${plural(was.crossings, 'crossing')}${was.throughTables ? `, ${plural(was.throughTables, 'line')} over other tables` : ''})`
+          : '';
+        setNotice(
+          <>
+            Tidied up: {summary}{previously}.{' '}
+            <button
+              className="link"
+              onClick={(e) => {
+                e.stopPropagation();
+                nextPositions.current = { positions: before };
+                layout();
+                if (changed) {
+                  setDirty(true);
+                  setRevision((r) => r + 1);
+                }
+                setNotice('Restored the previous arrangement.');
+              }}
+            >
+              Undo
+            </button>
+          </>,
+        );
+      } catch (err) {
+        setNotice(`Couldn't tidy up: ${err.message}`);
+      } finally {
+        setTidying(false);
+      }
+    }, 30);
   };
 
   const currentPositions = () => Object.fromEntries(rf.getNodes().filter((n) => !isGroupNode(n)).map((n) => [n.id, { ...n.position }]));
@@ -1500,6 +1567,15 @@ export default function App() {
               <input type="checkbox" checked={showLineage} onChange={(e) => chooseShowLineage(e.target.checked)} />
               Show derived-column lineage
             </label>
+            <button
+              className="btn block"
+              style={{ marginTop: 8 }}
+              disabled={!view?.tables.length || tidying}
+              onClick={tidyUp}
+              title="Tries many arrangements and keeps the one with the fewest crossing lines and lines running over other tables. Groups stay together."
+            >
+              {tidying ? 'Tidying up…' : 'Tidy up diagram'}
+            </button>
           </section>
 
           {model && source !== 'demo' && source !== 'blank' && (
@@ -1804,6 +1880,14 @@ export default function App() {
                 onClick={autoLayout}
               >
                 ⟲
+              </button>
+              <button
+                className="react-flow__controls-button"
+                title="Tidy up: arrange for the fewest crossing lines"
+                disabled={tidying}
+                onClick={tidyUp}
+              >
+                ✦
               </button>
             </Controls>
             <MiniMap
