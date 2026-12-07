@@ -251,6 +251,8 @@ reused rather than proposed again. A relationship from a new entity becomes a
 foreign key on its column; one from an existing table, or to a column the target
 doesn't have, is added as a drawn many-to-one relationship. Merge joins, tables
 named in variables and file sources aren't analysed; the dialog notes them.
+After **Add**, the new entities are placed below the tables already on the
+diagram, which stay where they are. The canvas then zooms to the new entities.
 
 **Package source.** The import also shows what the package contains, on a
 **Package source** tab and, after **Add**, in its own dialog:
