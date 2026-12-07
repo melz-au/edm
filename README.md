@@ -35,6 +35,10 @@ configuration.
 - Tables referenced from outside the selected schema appear as dashed "REF" nodes.
 - **Lines** in the sidebar draws relationships right-angled, curved or
   straight. The choice is remembered in your browser.
+- The **scroll wheel** zooms the diagram in and out at the pointer; drag an
+  empty part of the diagram to pan. **Scroll wheel: Pan** in the sidebar makes
+  the wheel pan instead (handy on a trackpad). The choice is remembered in your
+  browser.
 - **Esc** closes one thing at a time, the most recently opened: a dialog, the
   line or group editor, the right-click menu, then a lineage focus.
 - A table's details panel has a search box above its columns (attributes in
