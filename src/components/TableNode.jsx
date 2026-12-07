@@ -129,7 +129,18 @@ function TableNode({ data }) {
             )}
             {star?.bk.has(c.name) && <span className="key bk" title="Business key">BK</span>}
             {c.fk && <span className="key fk" title="Foreign key">FK</span>}
-            {derived?.[c.name] && <span className="key derived" title={`Derived: ${derived[c.name].rule}`}>ƒx</span>}
+            {derived?.[c.name] && (
+              <span
+                className="key derived clickable nodrag"
+                title={`Derived: ${derived[c.name].rule}\nClick to focus on its lineage`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  data.onFocusLineage?.(c.name);
+                }}
+              >
+                ƒx
+              </span>
+            )}
             {pii?.has(c.name) && (
               <span className={`key pii ${pii.get(c.name).sensitivity}`} title={`Personal data: ${pii.get(c.name).label}`}>PII</span>
             )}

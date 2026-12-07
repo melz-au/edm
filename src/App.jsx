@@ -26,6 +26,7 @@ import DtsxDialog from './components/DtsxDialog.jsx';
 import PackageSource from './components/PackageSource.jsx';
 import Modal from './components/Modal.jsx';
 import { applyDtsxProposal } from './lib/dtsx.js';
+import { lineageOf } from './lib/lineage.js';
 import ReferenceData from './pages/ReferenceData.jsx';
 import Approvals from './pages/Approvals.jsx';
 import Writeback from './pages/Writeback.jsx';
@@ -132,6 +133,8 @@ export default function App() {
       return 'smoothstep';
     }
   });
+  // One derived column whose lineage the diagram is focused on: { table, column }.
+  const [lineageFocus, setLineageFocus] = useState(null);
   // Lineage lines for derived columns; on unless turned off in this browser.
   const [showLineage, setShowLineage] = useState(() => {
     try {
@@ -1075,6 +1078,26 @@ export default function App() {
       }
     : null;
 
+  // The derivation chain in focus, and how to enter and leave it.
+  const focus = useMemo(() => (lineageFocus ? lineageOf(proposal.derivations ?? {}, lineageFocus) : null), [lineageFocus, proposal.derivations]);
+  const focusRef = useRef(null);
+  focusRef.current = (table, column) => {
+    setMenu(null);
+    setRelEdit(null);
+    setLineageFocus({ table, column });
+  };
+  useEffect(() => {
+    if (!focus) return;
+    const ids = [...focus.tables].filter((id) => rf.getNode(id));
+    if (ids.length) requestAnimationFrame(() => rf.fitView({ nodes: ids.map((id) => ({ id })), padding: 0.25, duration: 400, maxZoom: 1.2 }));
+    const onKey = (e) => e.key === 'Escape' && setLineageFocus(null);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lineageFocus]);
+  // A new canvas leaves focus.
+  useEffect(() => setLineageFocus(null), [source, scope]);
+
   const { displayNodes, displayEdges } = useMemo(() => {
     const neighbours = new Set();
     const columnsByTable = new Map();
@@ -1119,9 +1142,9 @@ export default function App() {
       return {
         ...e,
         ...handles,
-        className: `${e.className}${connected ? ' active' : ''}${activeId && !connected ? ' dimmed' : ''}`,
+        className: `${e.className}${connected && !focus ? ' active' : ''}${focus || (activeId && !connected) ? ' dimmed' : ''}`,
         // Text set on the line replaces the default label, hovered or not.
-        label: e.data.relationship.phrase || (connected ? e.data.relationship.label : undefined),
+        label: focus ? undefined : e.data.relationship.phrase || (connected ? e.data.relationship.label : undefined),
         zIndex: connected ? 10 : 0,
         type: lineStyle,
       };
@@ -1129,7 +1152,7 @@ export default function App() {
 
     // Derived-column lineage: a dotted line from each source column to the column derived from it.
     // These aren't relationships: no cardinality, not counted, not reconnectable.
-    if (showLineage) {
+    if (showLineage || focus) {
       const short = (s) => (s.length > 60 ? `${s.slice(0, 57)}…` : s);
       for (const [tableId, cols] of Object.entries(proposal.derivations ?? {})) {
         const b = rects.get(tableId);
@@ -1138,7 +1161,10 @@ export default function App() {
           d.sources.forEach((src, i) => {
             const a = rects.get(src.table);
             if (!a || src.table === tableId) return;
-            const connected = activeId && (src.table === activeId || tableId === activeId);
+            const id = `lineage:${tableId}:${column}:${i}`;
+            // Focused on one column's lineage: its lines stand out, others fade (or stay hidden when lineage is off).
+            if (focus && !focus.edges.has(id) && !showLineage) return;
+            const connected = focus ? focus.edges.has(id) : activeId && (src.table === activeId || tableId === activeId);
             if (connected) {
               neighbours.add(src.table);
               neighbours.add(tableId);
@@ -1146,12 +1172,12 @@ export default function App() {
               mark(tableId, [column]);
             }
             displayEdges.push({
-              id: `lineage:${tableId}:${column}:${i}`,
+              id,
               source: src.table,
               target: tableId,
               ...lineageHandles(src.column, column, a, b),
               type: lineStyle,
-              className: `lineage-edge${connected ? ' active' : ''}${activeId && !connected ? ' dimmed' : ''}`,
+              className: `lineage-edge${connected ? ' active' : ''}${(focus || activeId) && !connected ? ' dimmed' : ''}`,
               markerEnd: 'erd-lineage',
               reconnectable: false,
               label: connected ? `ƒx ${column} = ${short(d.rule)}` : undefined,
@@ -1163,9 +1189,10 @@ export default function App() {
       }
     }
 
+    if (focus) for (const [t, cols] of focus.columns) mark(t, [...cols]);
     const displayNodes = nodes.map((n) => {
       const matches = !query || matchesQuery(n.data.table, query, metaOf(n.data.table));
-      const related = !activeId || n.id === activeId || neighbours.has(n.id);
+      const related = focus ? focus.tables.has(n.id) : !activeId || n.id === activeId || neighbours.has(n.id);
       const classes = [];
       if (n.id === activeId) classes.push('active');
       if (!matches || !related) classes.push('dimmed');
@@ -1184,6 +1211,7 @@ export default function App() {
           star: starByTable.get(n.id),
           meta: metaOf(n.data.table),
           derived: proposal.derivations?.[n.id],
+          onFocusLineage: (column) => focusRef.current(n.id, column),
           // Conceptual view: double-click an entity's name to propose a business name.
           onRename: level === 'conceptual' && scope && !n.data.table.external && !editing
             ? (name) => renameRef.current(n.id, name)
@@ -1227,7 +1255,7 @@ export default function App() {
     groupBoxes.current = new Map(groupNodes.map((n) => [n.id, n.position]));
 
     return { displayNodes: [...groupNodes, ...displayNodes], displayEdges };
-  }, [nodes, edges, activeId, selectedId, query, categoricalByTable, piiByTable, dqScores, editorFor, starByTable, proposal.meta, proposal.anchors, level, scope, editing, lineStyle, proposal.groups, proposal.derivations, showLineage]);
+  }, [nodes, edges, activeId, selectedId, query, categoricalByTable, piiByTable, dqScores, editorFor, starByTable, proposal.meta, proposal.anchors, level, scope, editing, lineStyle, proposal.groups, proposal.derivations, showLineage, focus]);
 
   const filteredTables = useMemo(
     () =>
@@ -1687,6 +1715,7 @@ export default function App() {
               setMenu(null);
               setRelEdit(null);
               setGroupEdit(null);
+              setLineageFocus(null);
               if (!editing) setSelectedId(null);
             }}
             onEdgeClick={(e, edge) => {
@@ -1695,6 +1724,7 @@ export default function App() {
               if (edge.data?.lineage) {
                 setRelEdit(null);
                 setSelectedId(edge.data.lineage.table);
+                focusRef.current(edge.data.lineage.table, edge.data.lineage.column);
                 return;
               }
               const box = canvasRef.current.getBoundingClientRect();
@@ -1863,6 +1893,36 @@ export default function App() {
             </div>
           )}
 
+          {focus && (
+            <div className="lineage-bar" role="status">
+              <div className="lineage-bar__head">
+                <span className="key derived">ƒx</span>
+                <span>
+                  Lineage of <strong>{tablesById.get(lineageFocus.table)?.label ?? lineageFocus.table}.{lineageFocus.column}</strong>
+                </span>
+                <span className="muted small">
+                  {focus.upstream} step{focus.upstream === 1 ? '' : 's'} upstream · {focus.downstream} downstream
+                </span>
+                <span className="grow" />
+                <button className="btn small" onClick={() => setLineageFocus(null)} title="Esc">Show everything</button>
+              </div>
+              {focus.steps.length > 0 ? (
+                <ul className="lineage-bar__steps">
+                  {focus.steps.slice(0, 8).map((s, i) => (
+                    <li key={i}>
+                      <code>{tablesById.get(s.from.table)?.label ?? s.from.table}.{s.from.column}</code> →{' '}
+                      <code>{tablesById.get(s.to.table)?.label ?? s.to.table}.{s.to.column}</code>
+                      <span className="muted"> · {s.rule.length > 70 ? `${s.rule.slice(0, 67)}…` : s.rule}</span>
+                    </li>
+                  ))}
+                  {focus.steps.length > 8 && <li className="muted">and {focus.steps.length - 8} more</li>}
+                </ul>
+              ) : (
+                <p className="muted small">This column has no recorded sources, and nothing is derived from it.</p>
+              )}
+            </div>
+          )}
+
           {groupEdit && (proposal.groups ?? []).some((g) => g.id === groupEdit.id) && (
             <GroupEditor
               group={proposal.groups.find((g) => g.id === groupEdit.id)}
@@ -1909,6 +1969,7 @@ export default function App() {
               starIssues={starIssues.filter((i) => i.table === selectedTable.id)}
               derivations={scope && !selectedTable.external ? proposal.derivations?.[selectedTable.id] ?? {} : null}
               onDerivationChange={(column, d) => editProposal(setDerivation(proposal, selectedTable.id, column, d))}
+              onFocusLineage={(column) => focusRef.current(selectedTable.id, column)}
               resolveTable={(text) => {
                 // "Customer" or "dbo.Customer" → the table on the diagram with that name or label, else as typed.
                 const name = text.split('.').pop().toLowerCase();

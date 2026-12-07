@@ -15,7 +15,7 @@ const parseSources = (text, resolve) =>
  * Derived columns of a table: how each is computed (e.g. COALESCE(a, b)) and
  * which columns it reads. Saved with the data model; the source isn't changed.
  */
-export default function DerivationSection({ table, derivations = {}, tableLabel, resolveTable, onSelect, onChange }) {
+export default function DerivationSection({ table, derivations = {}, tableLabel, resolveTable, onSelect, onChange, onFocus }) {
   const [editing, setEditing] = useState(null); // { column, rule, sources, isNew }
   const entries = Object.entries(derivations);
   const free = table.columns.filter((c) => !derivations[c.name]);
@@ -39,6 +39,11 @@ export default function DerivationSection({ table, derivations = {}, tableLabel,
               <span className="key derived" title="Derived column">ƒx</span>
               <strong>{label(column)}</strong>
               <span className="grow" />
+              {onFocus && (
+                <button className="link small" onClick={() => onFocus(column)} title="Dim everything but this column's derivation chain">
+                  Focus lineage
+                </button>
+              )}
               <button className="link small" onClick={() => setEditing({ column, rule: d.rule, sources: sourcesText(d), isNew: false })}>Edit</button>
               <button className="link small danger" onClick={() => onChange(column, null)}>Remove</button>
             </div>
