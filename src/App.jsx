@@ -27,6 +27,7 @@ import PackageSource from './components/PackageSource.jsx';
 import Modal from './components/Modal.jsx';
 import { applyDtsxProposal } from './lib/dtsx.js';
 import { lineageOf } from './lib/lineage.js';
+import { useEscape } from './lib/escape.js';
 import ReferenceData from './pages/ReferenceData.jsx';
 import Approvals from './pages/Approvals.jsx';
 import Writeback from './pages/Writeback.jsx';
@@ -1090,11 +1091,11 @@ export default function App() {
     if (!focus) return;
     const ids = [...focus.tables].filter((id) => rf.getNode(id));
     if (ids.length) requestAnimationFrame(() => rf.fitView({ nodes: ids.map((id) => ({ id })), padding: 0.25, duration: 400, maxZoom: 1.2 }));
-    const onKey = (e) => e.key === 'Escape' && setLineageFocus(null);
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lineageFocus]);
+  // Escape closes one layer at a time: lineage focus and the right-click menu are layers too.
+  useEscape(() => setLineageFocus(null), Boolean(focus));
+  useEscape(() => setMenu(null), Boolean(menu));
   // A new canvas leaves focus.
   useEffect(() => setLineageFocus(null), [source, scope]);
 

@@ -1,11 +1,7 @@
-import { useEffect } from 'react';
+import { useEscape } from '../lib/escape.js';
 
 export default function Modal({ title, subtitle, onClose, wide = false, children, footer }) {
-  useEffect(() => {
-    const onKey = (e) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  useEscape(onClose);
 
   return (
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
