@@ -1045,13 +1045,17 @@ export default function App() {
     setMenu(null);
     setGroupEdit({ id, x: Math.min(e.clientX - box.left, box.width - 300), y: Math.min(e.clientY - box.top + 12, box.height - 220) });
   };
-  const groupSelected = () => {
-    const members = selectedIds.filter((id) => tablesById.get(id) && !tablesById.get(id).external);
+  const groupable = (ids) => ids.filter((id) => tablesById.get(id) && !tablesById.get(id).external);
+  const groupTables = (ids) => {
+    const members = groupable(ids);
     const id = Date.now().toString(36);
     const name = `Group ${(proposal.groups ?? []).length + 1}`;
     editProposal(addGroup(proposal, { id, name, members }));
     clearSelection();
     setNotice(`Grouped ${members.length} tables as "${name}". Click its header to rename it; drag the header to move them together.`);
+  };
+  const groupSelected = () => {
+    groupTables(selectedIds);
   };
   // Holding Shift while dragging a table in the right-angled view snaps it so
   // its lines run straight (no bends) when they're close to it.
@@ -1134,6 +1138,83 @@ export default function App() {
       setRevision((r) => r + 1);
     }
   };
+
+  // Marquee: drag a box on the canvas, then zoom to it, or group or select the tables in it.
+  // null, or { start, end } in canvas pixels while drawing, plus `done` once released.
+  const [marquee, setMarquee] = useState(null);
+  const marqueeRect = marquee?.start && marquee.end
+    ? {
+        left: Math.min(marquee.start.x, marquee.end.x),
+        top: Math.min(marquee.start.y, marquee.end.y),
+        width: Math.abs(marquee.end.x - marquee.start.x),
+        height: Math.abs(marquee.end.y - marquee.start.y),
+      }
+    : null;
+  const marqueePoint = (e) => {
+    const box = canvasRef.current.getBoundingClientRect();
+    return { x: e.clientX - box.left, y: e.clientY - box.top, clientX: e.clientX, clientY: e.clientY };
+  };
+  const marqueeDown = (e) => {
+    if (e.button !== 0) return;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    const p = marqueePoint(e);
+    setMarquee({ start: p, end: p });
+  };
+  const marqueeMove = (e) => {
+    if (!marquee?.start || marquee.done) return;
+    setMarquee((m) => ({ ...m, end: marqueePoint(e) }));
+  };
+  const marqueeUp = (e) => {
+    if (!marquee?.start || marquee.done) return;
+    const end = marqueePoint(e);
+    // A click, not a drag: stay ready for one.
+    if (Math.abs(end.x - marquee.start.x) < 6 && Math.abs(end.y - marquee.start.y) < 6) {
+      setMarquee({});
+      return;
+    }
+    const a = rf.screenToFlowPosition({ x: marquee.start.clientX, y: marquee.start.clientY });
+    const b = rf.screenToFlowPosition({ x: end.clientX, y: end.clientY });
+    const flow = { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(b.x - a.x), height: Math.abs(b.y - a.y) };
+    // A table is in the box when its centre is.
+    const ids = rf
+      .getNodes()
+      .filter((n) => !isGroupNode(n))
+      .filter((n) => {
+        const cx = n.position.x + (n.measured?.width ?? NODE_WIDTH) / 2;
+        const cy = n.position.y + (n.measured?.height ?? 60) / 2;
+        return cx >= flow.x && cx <= flow.x + flow.width && cy >= flow.y && cy <= flow.y + flow.height;
+      })
+      .map((n) => n.id);
+    setMarquee({ start: marquee.start, end, done: true, flow, ids });
+  };
+  const zoomToMarquee = () => {
+    rf.fitBounds(marquee.flow, { padding: 0.02, duration: 300 });
+    setMarquee(null);
+  };
+  const groupMarquee = () => {
+    groupTables(marquee.ids);
+    setMarquee(null);
+  };
+  const selectMarquee = () => {
+    const ids = new Set(marquee.ids);
+    setSelectedId(null);
+    setNodes((ns) => ns.map((n) => (n.selected !== ids.has(n.id) ? { ...n, selected: ids.has(n.id) } : n)));
+    setMarquee(null);
+  };
+  useEscape(() => setMarquee(null), Boolean(marquee));
+  // M toggles the marquee, unless typing.
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key !== 'm' && e.key !== 'M') return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target;
+      if (t?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t?.tagName)) return;
+      if (document.querySelector('.modal')) return;
+      setMarquee((m) => (m ? null : {}));
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const [bulkTag, setBulkTag] = useState('');
   const tagSelected = () => {
@@ -1956,6 +2037,13 @@ export default function App() {
                 ⟲
               </button>
               <button
+                className={`react-flow__controls-button${marquee ? ' active' : ''}`}
+                title="Marquee (M): drag a box to zoom to it, or to group or select the tables in it"
+                onClick={() => setMarquee((m) => (m ? null : {}))}
+              >
+                ⬚
+              </button>
+              <button
                 className="react-flow__controls-button"
                 title="Tidy up: arrange for the fewest crossing lines"
                 disabled={tidying}
@@ -1971,6 +2059,52 @@ export default function App() {
               nodeStrokeWidth={0}
             />
           </ReactFlow>
+
+          {marquee && (
+            <div
+              className="marquee-layer"
+              onPointerDown={marqueeDown}
+              onPointerMove={marqueeMove}
+              onPointerUp={marqueeUp}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setMarquee(null);
+              }}
+            >
+              {!marquee.done && (
+                <div className="marquee-hint" onPointerDown={(e) => e.stopPropagation()}>
+                  Drag a box to zoom to it, or to group the tables in it.{' '}
+                  <button className="link" onClick={() => setMarquee(null)}>Cancel</button> <span className="muted">(Esc)</span>
+                </div>
+              )}
+              {marqueeRect && <div className="marquee-rect" style={marqueeRect} />}
+              {marquee.done && (() => {
+                const n = marquee.ids.length;
+                const canGroup = Boolean(model && scope && !editing) && groupable(marquee.ids).length > 0;
+                const box = canvasRef.current?.getBoundingClientRect();
+                const left = Math.max(8, Math.min(marqueeRect.left, (box?.width ?? 800) - 420));
+                const below = marqueeRect.top + marqueeRect.height + 8;
+                const top = below + 44 > (box?.height ?? 600) ? Math.max(8, marqueeRect.top - 44) : below;
+                return (
+                  <div className="marquee-menu" style={{ left, top }} onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
+                    <button className="btn small primary" onClick={zoomToMarquee}>Zoom to area</button>
+                    <button
+                      className="btn small"
+                      disabled={!canGroup}
+                      onClick={groupMarquee}
+                      title={canGroup ? 'Put these tables in a container you can move as one' : !n ? 'No tables in the box' : 'Grouping needs a data model (and tables that belong to it)'}
+                    >
+                      Group {n} {n === 1 ? 'table' : 'tables'}
+                    </button>
+                    <button className="btn small" disabled={!n} onClick={selectMarquee}>
+                      Select {n}
+                    </button>
+                    <button className="btn small" onClick={() => setMarquee(null)}>Cancel</button>
+                  </div>
+                );
+              })()}
+            </div>
+          )}
 
           {loading && <div className="overlay">Loading…</div>}
           {!loading && view && view.tables.length === 0 && source === 'blank' && (

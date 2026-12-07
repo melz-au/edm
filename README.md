@@ -12,6 +12,11 @@ configuration.
   of related tables and unrelated tables are packed into rows sized to the
   window's shape. With columns hidden, long chains can flow top-to-bottom. Use
   the re-layout button (⟲) after resizing the window.
+- **Marquee:** press **M**, or click **⬚** in the diagram controls, then drag a
+  box on the canvas. When you let go, choose **Zoom to area** (fits the view to
+  the box), **Group N tables** (puts the tables in the box in a new group) or
+  **Select N** (selects them for the bulk actions). A table is in the box when its
+  centre is. **Esc**, **Cancel** or a right-click leaves marquee mode.
 - In the **Right-angled** line style, hold **Shift** while dragging a table to
   straighten its lines. When a line to another table is close to straight, the
   table snaps so the line has no bends (level for lines leaving a side, plumb
