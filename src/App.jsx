@@ -1515,8 +1515,13 @@ export default function App() {
               entityCount={proposal.tables.length}
               getContent={modelContent}
               onOpen={openModel}
-              onSaved={(row, { auto = false, content } = {}) => {
+              onSaved={(row, { auto = false, content, renamed = false } = {}) => {
                 setSavedModel(row);
+                // A rename keeps the saved content, so unsaved edits on the diagram are still unsaved.
+                if (renamed) {
+                  setNotice(`Renamed to ${row.name}.`);
+                  return;
+                }
                 // Edits made while the save was on its way are still unsaved.
                 setDirty(Boolean(content) && JSON.stringify(modelContent()) !== JSON.stringify(content));
                 if (!auto) setNotice(`Saved ${row.name} (version ${row.version}).`);

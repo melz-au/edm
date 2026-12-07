@@ -7,7 +7,14 @@ const clock = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minut
 // How long auto-save waits after the last edit.
 const AUTOSAVE_DELAY = 2000;
 
-function SaveAsDialog({ initial, onSave, onClose }) {
+function SaveAsDialog({
+  initial,
+  onSave,
+  onClose,
+  title = 'Save data model',
+  subtitle = 'Saved in Lakebase with its proposed entities and diagram layout',
+  action = 'Save',
+}) {
   const [name, setName] = useState(initial.name);
   const [description, setDescription] = useState(initial.description ?? '');
   const [error, setError] = useState(null);
@@ -24,14 +31,14 @@ function SaveAsDialog({ initial, onSave, onClose }) {
   };
   return (
     <Modal
-      title="Save data model"
-      subtitle="Saved in Lakebase with its proposed entities and diagram layout"
+      title={title}
+      subtitle={subtitle}
       onClose={onClose}
       footer={
         <>
           <button className="btn" onClick={onClose}>Cancel</button>
           <button className="btn primary" disabled={saving || !name.trim()} onClick={save}>
-            {saving ? 'Saving…' : 'Save'}
+            {saving ? 'Saving…' : action}
           </button>
         </>
       }
@@ -203,6 +210,19 @@ export default function ModelPanel({
     refresh();
   };
 
+  // Renames the model: its last saved content is kept, so unsaved edits stay unsaved.
+  const rename = async ({ name, description }) => {
+    const row = await api.saveModel(saved.id, {
+      name: name.trim(),
+      description: description?.trim() || null,
+      content: saved.content,
+      version: saved.version,
+    });
+    setDialog(null);
+    onSaved(row, { content: saved.content, renamed: true });
+    refresh();
+  };
+
   const remove = async () => {
     if (!window.confirm(`Delete the data model "${saved.name}" and its history? The schema itself is not changed.`)) return;
     setError(null);
@@ -304,6 +324,7 @@ export default function ModelPanel({
           onChange={(e) => importJson(e.target.files?.[0])}
           aria-label="Import a data model JSON file"
         />
+        {saved && canSave && <button className="link" onClick={() => setDialog('rename')} title="Change the model's name and description">Rename</button>}
         {saved && <button className="link" onClick={() => setDialog('history')}>History</button>}
         {canDelete && <button className="link danger" onClick={remove}>Delete</button>}
       </div>
@@ -350,6 +371,16 @@ export default function ModelPanel({
             setDialog(null);
             setSaveAsInitial(null);
           }}
+        />
+      )}
+      {dialog === 'rename' && saved && (
+        <SaveAsDialog
+          title="Rename data model"
+          subtitle="Changes only the name and description; unsaved changes on the diagram stay unsaved"
+          action="Rename"
+          initial={{ name: saved.name, description: saved.description }}
+          onSave={rename}
+          onClose={() => setDialog(null)}
         />
       )}
       {dialog === 'history' && saved && (
