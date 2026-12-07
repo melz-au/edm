@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useEscape } from '../lib/escape.js';
 import { END_LABELS, ENDS } from '../lib/proposals.js';
 
 // How each end reads in the editor; 'none' draws no marker.
@@ -22,11 +23,7 @@ export default function RelationshipEditor({ rel, fromLabel, toLabel, position, 
     textRef.current?.select();
   }, [rel.id]);
 
-  useEffect(() => {
-    const onKey = (e) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  useEscape(onClose);
 
   const current = { fromEnd: rel.childEnd, toEnd: rel.parentEnd, phrase: rel.phrase ?? null };
   const set = (patch) => onChange({ ...current, ...patch });

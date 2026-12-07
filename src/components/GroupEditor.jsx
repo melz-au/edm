@@ -1,15 +1,12 @@
 import { useEffect, useState } from 'react';
+import { useEscape } from '../lib/escape.js';
 import { GROUP_COLORS } from '../lib/proposals.js';
 
 /** Renames, recolours or removes a group (its tables stay on the diagram). */
 export default function GroupEditor({ group, position, onChange, onUngroup, onClose }) {
   const [name, setName] = useState(group.name);
   useEffect(() => setName(group.name), [group.id, group.name]);
-  useEffect(() => {
-    const onKey = (e) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  useEscape(onClose);
   const commit = () => name.trim() && name.trim() !== group.name && onChange({ name: name.trim() });
   return (
     <div className="rel-editor group-editor" style={{ left: position.x, top: position.y }} onContextMenu={(e) => e.preventDefault()}>
