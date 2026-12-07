@@ -134,6 +134,22 @@ export default function App() {
       return 'smoothstep';
     }
   });
+  // What the scroll wheel does on the diagram: 'zoom' (default) or 'pan'. Remembered in this browser.
+  const [wheel, setWheel] = useState(() => {
+    try {
+      return localStorage.getItem('erd.wheel') === 'pan' ? 'pan' : 'zoom';
+    } catch {
+      return 'zoom';
+    }
+  });
+  const chooseWheel = (w) => {
+    setWheel(w);
+    try {
+      localStorage.setItem('erd.wheel', w);
+    } catch {
+      // Storage may be unavailable; the choice still applies now.
+    }
+  };
   // One derived column whose lineage the diagram is focused on: { table, column }.
   const [lineageFocus, setLineageFocus] = useState(null);
   // Lineage lines for derived columns; on unless turned off in this browser.
@@ -1472,6 +1488,14 @@ export default function App() {
                 </button>
               ))}
             </div>
+            <label className="label">Scroll wheel</label>
+            <div className="segmented">
+              {[['zoom', 'Zoom'], ['pan', 'Pan']].map(([id, label]) => (
+                <button key={id} className={wheel === id ? 'active' : ''} onClick={() => chooseWheel(id)}>
+                  {label}
+                </button>
+              ))}
+            </div>
             <label className="check" title="Dotted lines from each source column to the column derived from it">
               <input type="checkbox" checked={showLineage} onChange={(e) => chooseShowLineage(e.target.checked)} />
               Show derived-column lineage
@@ -1766,7 +1790,9 @@ export default function App() {
             edgesFocusable={false}
             minZoom={0.05}
             maxZoom={2}
-            panOnScroll
+            // The scroll wheel zooms (at the pointer) by default; dragging the canvas pans.
+            zoomOnScroll={wheel === 'zoom'}
+            panOnScroll={wheel === 'pan'}
             selectionOnDrag={false}
             proOptions={{ hideAttribution: true }}
           >
