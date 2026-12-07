@@ -25,7 +25,7 @@ import GroupEditor from './components/GroupEditor.jsx';
 import DtsxDialog from './components/DtsxDialog.jsx';
 import PackageSource from './components/PackageSource.jsx';
 import Modal from './components/Modal.jsx';
-import { applyDtsxProposal } from './lib/dtsx.js';
+import { applyDtsxProposal, tracePackages } from './lib/dtsx.js';
 import { lineageOf } from './lib/lineage.js';
 import { useEscape } from './lib/escape.js';
 import ReferenceData from './pages/ReferenceData.jsx';
@@ -1412,6 +1412,11 @@ export default function App() {
   );
 
   const selectedTable = selectedId ? tablesById.get(selectedId) : null;
+  // The imported SSIS packages that create, write, read or look up the selected table.
+  const packageTrace = useMemo(
+    () => (selectedTable ? tracePackages(proposal.packages, selectedTable) : []),
+    [selectedTable, proposal.packages],
+  );
 
   // Code sets already created from the selected table's columns.
   useEffect(() => {
@@ -2156,6 +2161,11 @@ export default function App() {
               }}
               onStarChange={scope && !selectedTable.external ? (a) => setStar(selectedTable.id, a) : null}
               onStarFix={fixStar}
+              packageTrace={packageTrace}
+              packageCount={(proposal.packages ?? []).filter((x) => x.source).length}
+              onOpenPackage={(id, uses) =>
+                setDialog({ type: 'packageSource', id, focus: { name: selectedTable.label ?? selectedTable.name, queries: [...new Set(uses.map((u) => u.query))], uses } })
+              }
               onShowDdl={selectedTable.proposed ? () => setDialog({ type: 'ddl', only: [selectedTable.id], title: `DDL for ${selectedTable.name}` }) : null}
               onCreateCodeSet={refdataAvailable ? (column) => setDialog({ type: 'codeSet', table: selectedTable, column }) : null}
               onMapCodes={refdataAvailable ? (column) => setDialog({ type: 'mapping', table: selectedTable, column }) : null}
@@ -2248,7 +2258,17 @@ export default function App() {
               </>
             }
           >
-            {pkg.source ? <PackageSource source={pkg.source} fileName={pkg.file} ucDefaults={source === 'uc' ? { catalog, schema } : {}} /> : <p className="muted">No source was kept for this package.</p>}
+            {pkg.source ? (
+              <PackageSource
+                key={JSON.stringify(dialog.focus?.queries ?? [])}
+                source={pkg.source}
+                fileName={pkg.file}
+                ucDefaults={source === 'uc' ? { catalog, schema } : {}}
+                focus={dialog.focus}
+              />
+            ) : (
+              <p className="muted">No source was kept for this package.</p>
+            )}
           </Modal>
         );
       })()}

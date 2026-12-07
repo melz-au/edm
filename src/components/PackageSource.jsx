@@ -40,9 +40,14 @@ const Section = ({ title, count, children }) => (
  * where and against which connection), variables, property expressions and
  * script code. `source` is parseDtsx(...).source.
  */
-export default function PackageSource({ source, fileName, ucDefaults }) {
+export default function PackageSource({ source, fileName, ucDefaults, focus }) {
   const [mode, setMode] = useState('original');
+  // Traced from a table: show only the queries that touch it, until "Show all".
+  const [onlyFocus, setOnlyFocus] = useState(Boolean(focus?.queries?.length));
   const queries = source.queries ?? [];
+  const focused = new Set(focus?.queries ?? []);
+  const roleOf = new Map((focus?.uses ?? []).map((u) => [u.query, u.role]));
+  const shown = queries.map((q, i) => [q, i]).filter(([, i]) => !onlyFocus || focused.has(i));
   const download = () => {
     const url = URL.createObjectURL(new Blob([packageSqlScript(source)], { type: 'text/plain' }));
     const a = Object.assign(document.createElement('a'), { href: url, download: `${(source.package?.name ?? fileName ?? 'package').replace(/[^\w.-]+/g, '_')}.sql` });
@@ -83,12 +88,23 @@ export default function PackageSource({ source, fileName, ucDefaults }) {
         <div className="error inline">This package is encrypted as a whole, so nothing in it can be read. Save it with another protection level in Visual Studio to see its source.</div>
       )}
 
-      <Section title="Queries and tables" count={queries.length}>
-        {queries.map((q, i) => {
+      {focus?.queries?.length > 0 && (
+        <div className="pkg-focus small">
+          <strong>{focus.name}</strong> is used in {focus.queries.length} {focus.queries.length === 1 ? 'place' : 'places'} in this package
+          {onlyFocus ? ' (other queries are hidden).' : ', highlighted below.'}{' '}
+          <button className="link" onClick={() => setOnlyFocus((v) => !v)}>
+            {onlyFocus ? `Show all ${queries.length} queries` : `Show only these`}
+          </button>
+        </div>
+      )}
+
+      <Section title="Queries and tables" count={shown.length}>
+        {shown.map(([q, i]) => {
           const c = conn.get(q.connection);
           return (
-            <div key={i} className="pkg-query">
+            <div key={i} className={`pkg-query${focused.has(i) ? ' pkg-query--focus' : ''}`}>
               <div className="pkg-query__head">
+                {roleOf.has(i) && <span className={`tag pkg-role pkg-role--${roleOf.get(i).replace(' ', '-')}`}>{focus.name} · {roleOf.get(i)}</span>}
                 <span className="tag">{q.kind}</span>
                 <span>{q.where}</span>
                 <span className="muted small">
