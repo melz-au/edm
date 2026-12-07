@@ -50,6 +50,20 @@ export function sideHandles(rel, a, b, fromCols = new Set(), toCols = new Set())
   return { sourceHandle: side(fromCol, right), targetHandle: side(toCol, !right) };
 }
 
+/**
+ * Handles for a lineage line from a source column to the column derived from
+ * it. Lineage is about columns, so it meets the column rows whenever both are
+ * shown: on facing sides when the tables sit side by side, or both on the right
+ * when one is above the other. Otherwise it joins the tables like any line.
+ */
+export function lineageHandles(fromCol, toCol, a, b) {
+  const rel = { from: { columns: [fromCol] }, to: { columns: [toCol] } };
+  const sides = sideHandles(rel, a, b, a.cols, b.cols);
+  const bothShown = a.cols?.has(fromCol) && b.cols?.has(toCol);
+  if (!bothShown || sides.sourceHandle.startsWith(`${fromCol}-`)) return sides;
+  return { sourceHandle: `${fromCol}-out`, targetHandle: `${toCol}-out` };
+}
+
 export function nodeHeight(columnCount, hasMore = false) {
   return HEADER_HEIGHT + columnCount * ROW_HEIGHT + (hasMore ? MORE_HEIGHT : 0) + FOOTER_HEIGHT;
 }

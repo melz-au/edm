@@ -31,7 +31,7 @@ import Approvals from './pages/Approvals.jsx';
 import Writeback from './pages/Writeback.jsx';
 import UploadCsv from './pages/UploadCsv.jsx';
 import { api, sourceTableName } from './lib/api.js';
-import { CONCEPT_HEIGHT, CONCEPT_WIDTH, NODE_WIDTH, buildGraph, nodeHeight, sideHandles, visibleColumns } from './lib/layout.js';
+import { CONCEPT_HEIGHT, CONCEPT_WIDTH, NODE_WIDTH, buildGraph, lineageHandles, nodeHeight, sideHandles, visibleColumns } from './lib/layout.js';
 import { LEVELS, deriveView } from './lib/modelLevels.js';
 import { applyStarFix, checkStarSchema, roleSuggestions, starTemplate, surrogateOf } from './lib/star.js';
 import {
@@ -132,6 +132,22 @@ export default function App() {
       return 'smoothstep';
     }
   });
+  // Lineage lines for derived columns; on unless turned off in this browser.
+  const [showLineage, setShowLineage] = useState(() => {
+    try {
+      return localStorage.getItem('erd.lineage') !== 'off';
+    } catch {
+      return true;
+    }
+  });
+  const chooseShowLineage = (on) => {
+    setShowLineage(on);
+    try {
+      localStorage.setItem('erd.lineage', on ? 'on' : 'off');
+    } catch {
+      // Storage may be unavailable; the choice still applies now.
+    }
+  };
   const chooseLineStyle = (id) => {
     setLineStyle(id);
     try {
@@ -1111,6 +1127,42 @@ export default function App() {
       };
     });
 
+    // Derived-column lineage: a dotted line from each source column to the column derived from it.
+    // These aren't relationships: no cardinality, not counted, not reconnectable.
+    if (showLineage) {
+      const short = (s) => (s.length > 60 ? `${s.slice(0, 57)}…` : s);
+      for (const [tableId, cols] of Object.entries(proposal.derivations ?? {})) {
+        const b = rects.get(tableId);
+        if (!b) continue;
+        for (const [column, d] of Object.entries(cols)) {
+          d.sources.forEach((src, i) => {
+            const a = rects.get(src.table);
+            if (!a || src.table === tableId) return;
+            const connected = activeId && (src.table === activeId || tableId === activeId);
+            if (connected) {
+              neighbours.add(src.table);
+              neighbours.add(tableId);
+              mark(src.table, [src.column]);
+              mark(tableId, [column]);
+            }
+            displayEdges.push({
+              id: `lineage:${tableId}:${column}:${i}`,
+              source: src.table,
+              target: tableId,
+              ...lineageHandles(src.column, column, a, b),
+              type: lineStyle,
+              className: `lineage-edge${connected ? ' active' : ''}${activeId && !connected ? ' dimmed' : ''}`,
+              markerEnd: 'erd-lineage',
+              reconnectable: false,
+              label: connected ? `ƒx ${column} = ${short(d.rule)}` : undefined,
+              zIndex: connected ? 10 : 0,
+              data: { lineage: { table: tableId, column, rule: d.rule, source: src } },
+            });
+          });
+        }
+      }
+    }
+
     const displayNodes = nodes.map((n) => {
       const matches = !query || matchesQuery(n.data.table, query, metaOf(n.data.table));
       const related = !activeId || n.id === activeId || neighbours.has(n.id);
@@ -1175,7 +1227,7 @@ export default function App() {
     groupBoxes.current = new Map(groupNodes.map((n) => [n.id, n.position]));
 
     return { displayNodes: [...groupNodes, ...displayNodes], displayEdges };
-  }, [nodes, edges, activeId, selectedId, query, categoricalByTable, piiByTable, dqScores, editorFor, starByTable, proposal.meta, proposal.anchors, level, scope, editing, lineStyle, proposal.groups, proposal.derivations]);
+  }, [nodes, edges, activeId, selectedId, query, categoricalByTable, piiByTable, dqScores, editorFor, starByTable, proposal.meta, proposal.anchors, level, scope, editing, lineStyle, proposal.groups, proposal.derivations, showLineage]);
 
   const filteredTables = useMemo(
     () =>
@@ -1391,6 +1443,10 @@ export default function App() {
                 </button>
               ))}
             </div>
+            <label className="check" title="Dotted lines from each source column to the column derived from it">
+              <input type="checkbox" checked={showLineage} onChange={(e) => chooseShowLineage(e.target.checked)} />
+              Show derived-column lineage
+            </label>
           </section>
 
           {model && source !== 'demo' && source !== 'blank' && (
@@ -1635,6 +1691,12 @@ export default function App() {
             }}
             onEdgeClick={(e, edge) => {
               if (!model || !scope) return;
+              // A lineage line selects the derived table, whose details list the rule.
+              if (edge.data?.lineage) {
+                setRelEdit(null);
+                setSelectedId(edge.data.lineage.table);
+                return;
+              }
               const box = canvasRef.current.getBoundingClientRect();
               setMenu(null);
               setRelEdit({
