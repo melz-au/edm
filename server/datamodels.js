@@ -120,13 +120,26 @@ export async function createModel({ name, description: desc, source, scope, cont
 }
 
 /** Saves a new version. `version` must be the one the editor loaded. */
+/**
+ * Fills in imported packages' sources that the client didn't send again
+ * ({ keepSource: true }), from what the model already has, so saves stay small.
+ */
+export function withKeptSources(content, stored) {
+  const have = new Map((stored?.packages ?? []).map((p) => [p.id, p.source]));
+  return {
+    ...content,
+    packages: (content?.packages ?? []).map(({ keepSource, ...p }) => (keepSource && !p.source ? { ...p, source: have.get(p.id) ?? null } : p)),
+  };
+}
+
 export async function saveModel(id, { name, description: desc, content, version, autosave = false }, user) {
   await ensure();
   const n = checkName(name);
-  const c = validateProposal(content);
+  validateProposal(withKeptSources(content, null)); // reject bad content before taking the lock
   return lakebase.transaction(async (db) => {
     const { rows: [current] } = await db.query(`SELECT * FROM ${S}.data_model WHERE id = $1 FOR UPDATE`, [id]);
     if (!current) throw fail('Model not found', 404);
+    const c = validateProposal(withKeptSources(content, current.content));
     if (Number(version) !== current.version) {
       throw fail(
         `${current.updated_by} saved this model (version ${current.version}) after you opened it. Reopen it to see their changes, or save yours as a new model.`,

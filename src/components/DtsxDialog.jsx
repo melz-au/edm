@@ -19,6 +19,7 @@ export default function DtsxDialog({ source: modelSource, scope, model, proposal
   const [source, setSource] = useState(null);
   const [tab, setTab] = useState('model');
   const [error, setError] = useState(null);
+  const [applyError, setApplyError] = useState(null);
   const [entities, setEntities] = useState(new Set());
   const [rels, setRels] = useState(new Set());
 
@@ -62,12 +63,21 @@ export default function DtsxDialog({ source: modelSource, scope, model, proposal
       onClose={onClose}
       footer={
         <>
+          {applyError && <span className="error small dtsx-apply-error" role="alert">{applyError}</span>}
           <button className="btn" onClick={onClose}>Cancel</button>
           <button
             className="btn primary"
             disabled={!review}
             title="The package's source is kept with the model too, to look at later"
-            onClick={() => onApply(review, { entities, relationships: new Set([...rels].filter((k) => usable.has(k))) }, source, file?.name)}
+            onClick={() => {
+              // Shown here, not behind the dialog, so a failure is never silent.
+              setApplyError(null);
+              try {
+                onApply(review, { entities, relationships: new Set([...rels].filter((k) => usable.has(k))) }, source, file?.name);
+              } catch (err) {
+                setApplyError(`Could not add them: ${err.message}`);
+              }
+            }}
           >
             {entities.size || relCount
               ? `Add ${entities.size} entit${entities.size === 1 ? 'y' : 'ies'} and ${relCount} relationship${relCount === 1 ? '' : 's'}`

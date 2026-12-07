@@ -25,7 +25,8 @@ const port = Number(process.env.DATABRICKS_APP_PORT || process.env.PORT || 8000)
 
 const app = express();
 app.disable('x-powered-by');
-app.use(express.json({ limit: '2mb' }));
+// Large enough for a model with many imported SSIS packages (saved once in full, then by reference).
+app.use(express.json({ limit: '50mb' }));
 
 // Databricks Apps sets these headers for the signed-in user. Outside Databricks
 // (local development) ERD_DEV_USER stands in.

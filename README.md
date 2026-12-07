@@ -252,7 +252,7 @@ named in variables and file sources aren't analysed; the dialog notes them.
 
 **Copy** copies one statement; **Download all as .sql** saves every statement in
 one file, each headed by a comment saying where it came from. The source is kept
-with the data model (up to 20 packages), so it is there after saving and
+with the data model (up to 200 packages; saves send each source once, then refer to it), so it is there after saving and
 reopening: the **SSIS source** links in the Data model panel open it again, and
 **Remove from model** drops it. **Keep the package source only** keeps it without
 adding entities. A package encrypted as a whole (*Encrypt all with password/user

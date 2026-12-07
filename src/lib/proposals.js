@@ -37,9 +37,11 @@
 export const IDENT = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
 const TYPE = /^[A-Za-z][A-Za-z0-9_ ]*(\([0-9, ]+\))?(\[\])?$/;
 export const LIMITS = {
-  tables: 200, columns: 300, comment: 1000, type: 64, relationships: 500, phrase: 100,
-  included: 500, description: 2000, notes: 5000, owner: 200, tags: 20, tag: 40, name: 100, groups: 100,
-  packages: 20, packageSource: 500_000, rule: 2000, ruleSources: 20,
+  tables: 2000, columns: 300, comment: 1000, type: 64, relationships: 5000, phrase: 100,
+  included: 2000, description: 2000, notes: 5000, owner: 200, tags: 20, tag: 40, name: 100, groups: 500,
+  packages: 200, packageSource: 500_000, rule: 2000, ruleSources: 20,
+  // Per-table settings (cardinality, star roles, notes, anchors, derivations, tables left out).
+  perTable: 10_000,
 };
 
 // 'none' leaves an end unspecified: no marker is drawn there. 'arrow' draws a
@@ -184,11 +186,11 @@ export function validateProposal(content) {
     return { id, from: end('from'), to: end('to'), ...ends(rel, 'A drawn relationship') };
   });
   const cardinality = {};
-  for (const [id, e] of Object.entries(content.cardinality ?? {}).slice(0, 2000)) {
+  for (const [id, e] of Object.entries(content.cardinality ?? {}).slice(0, LIMITS.perTable)) {
     if (id.length <= 300) cardinality[id] = ends(e, `Relationship ${id}`);
   }
   const star = {};
-  for (const [id, a] of Object.entries(content.star ?? {}).slice(0, 2000)) {
+  for (const [id, a] of Object.entries(content.star ?? {}).slice(0, LIMITS.perTable)) {
     if (id.length > 300 || !a) continue;
     const role = str(a.role);
     if (!['fact', 'dimension', 'bridge'].includes(role)) continue;
@@ -208,18 +210,18 @@ export function validateProposal(content) {
   }
   // Source tables left out of this model. Only the model changes: the table and its data stay.
   const excluded = [...new Set((Array.isArray(content.excluded) ? content.excluded : []).map(str).filter((id) => id && id.length <= 300))]
-    .slice(0, 2000);
+    .slice(0, LIMITS.perTable);
   const included = [...new Set((Array.isArray(content.included) ? content.included : []).map(str).filter((id) => id && id.length <= 300))];
   if (included.length > LIMITS.included) throw new ProposalError(`A model can hold at most ${LIMITS.included} tables from other schemas`);
   const meta = {};
-  for (const [id, m] of Object.entries(content.meta ?? {}).slice(0, 2000)) {
+  for (const [id, m] of Object.entries(content.meta ?? {}).slice(0, LIMITS.perTable)) {
     if (id.length <= 300) {
       const clean = cleanMeta(m);
       if (clean) meta[id] = clean;
     }
   }
   const anchors = {};
-  for (const [id, a] of Object.entries(content.anchors ?? {}).slice(0, 2000)) {
+  for (const [id, a] of Object.entries(content.anchors ?? {}).slice(0, LIMITS.perTable)) {
     const handle = (v) => (typeof v === 'string' && v && v.length <= 100 ? v : undefined);
     const clean = { source: handle(a?.source), target: handle(a?.target) };
     if (id.length <= 300 && (clean.source || clean.target)) anchors[id] = JSON.parse(JSON.stringify(clean));
@@ -254,7 +256,7 @@ export function validateProposal(content) {
     return { id: str(pk?.id).slice(0, 50) || name, name, file: str(pk?.file).slice(0, 300) || null, importedAt: str(pk?.importedAt).slice(0, 40) || null, source };
   });
   const derivations = {};
-  for (const [tableId, cols] of Object.entries(content.derivations ?? {}).slice(0, 2000)) {
+  for (const [tableId, cols] of Object.entries(content.derivations ?? {}).slice(0, LIMITS.perTable)) {
     if (tableId.length > 300 || !cols || typeof cols !== 'object') continue;
     for (const [column, d] of Object.entries(cols).slice(0, LIMITS.columns)) {
       const clean = cleanDerivation(d);

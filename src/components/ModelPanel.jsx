@@ -3,6 +3,16 @@ import Modal from './Modal.jsx';
 import { api } from '../lib/api.js';
 
 const when = (t) => new Date(t).toLocaleString();
+
+/**
+ * Content to send when saving a saved model: imported packages whose source the
+ * server already has are sent by reference ({ keepSource: true }), not again.
+ */
+export function forSave(content, saved) {
+  const stored = new Set((saved?.content?.packages ?? []).filter((p) => p.source).map((p) => p.id));
+  if (!stored.size || !content.packages?.length) return content;
+  return { ...content, packages: content.packages.map(({ source, ...p }) => (stored.has(p.id) ? { ...p, keepSource: true } : { ...p, source })) };
+}
 const clock = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 // How long auto-save waits after the last edit.
 const AUTOSAVE_DELAY = 2000;
@@ -178,7 +188,7 @@ export default function ModelPanel({
       const row = await api.saveModel(saved.id, {
         name: saved.name,
         description: saved.description,
-        content,
+        content: forSave(content, saved),
         version: saved.version,
         autosave: auto,
       });
@@ -215,7 +225,7 @@ export default function ModelPanel({
     const row = await api.saveModel(saved.id, {
       name: name.trim(),
       description: description?.trim() || null,
-      content: saved.content,
+      content: forSave(saved.content, saved),
       version: saved.version,
     });
     setDialog(null);

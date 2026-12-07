@@ -2044,7 +2044,8 @@ export default function App() {
                   : `Kept the source of ${name} with the model.`,
               );
             } catch (err) {
-              setNotice(`Could not add them: ${err.message}`);
+              // The import dialog shows it; it stays open to try again.
+              throw err;
             }
           }}
         />
