@@ -308,3 +308,351 @@ export function buildGraph(
 
   return { nodes, edges };
 }
+
+// ---------------------------------------------------------------------------
+// Tidy up: an optimised arrangement.
+//
+// The plain auto layout runs dagre once per connected group. Tidy up tries
+// many variants of each group — left-to-right and top-to-bottom, dagre's three
+// rankers, several spacings and node orders — and keeps whichever draws the
+// fewest line crossings, then the fewest lines running through other tables,
+// then the shortest lines. Tables in the same user-defined group are laid out
+// together, so their group box doesn't straddle other tables.
+// ---------------------------------------------------------------------------
+
+/** Deterministic pseudo-random numbers, so Tidy up gives the same result each time. */
+function seeded(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function shuffled(list, random) {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+const orient = (ax, ay, bx, by, cx, cy) => Math.sign((bx - ax) * (cy - ay) - (by - ay) * (cx - ax));
+
+function segmentsCross(p, q) {
+  return (
+    orient(p.x1, p.y1, p.x2, p.y2, q.x1, q.y1) * orient(p.x1, p.y1, p.x2, p.y2, q.x2, q.y2) < 0 &&
+    orient(q.x1, q.y1, q.x2, q.y2, p.x1, p.y1) * orient(q.x1, q.y1, q.x2, q.y2, p.x2, p.y2) < 0
+  );
+}
+
+/** Whether a segment passes through a rectangle (Liang–Barsky clipping). */
+function segmentHitsRect(s, r) {
+  let t0 = 0;
+  let t1 = 1;
+  const dx = s.x2 - s.x1;
+  const dy = s.y2 - s.y1;
+  const edges = [
+    [-dx, s.x1 - r.x],
+    [dx, r.x + r.width - s.x1],
+    [-dy, s.y1 - r.y],
+    [dy, r.y + r.height - s.y1],
+  ];
+  for (const [pp, qq] of edges) {
+    if (pp === 0) {
+      if (qq < 0) return false;
+      continue;
+    }
+    const t = qq / pp;
+    if (pp < 0) t0 = Math.max(t0, t);
+    else t1 = Math.min(t1, t);
+    if (t0 > t1) return false;
+  }
+  return true;
+}
+
+/** Each pair of linked tables once (direction and self-links ignored). */
+function uniquePairs(links) {
+  const seen = new Set();
+  const pairs = [];
+  for (const { from, to } of links) {
+    if (from === to) continue;
+    const key = from < to ? `${from}\u0000${to}` : `${to}\u0000${from}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    pairs.push([from, to]);
+  }
+  return pairs;
+}
+
+/**
+ * How tidy an arrangement is: `crossings` (pairs of lines that cross),
+ * `throughTables` (lines that pass over a table they don't join) and `length`
+ * (total line length). Lines are measured centre to centre. `rects` maps a
+ * table id to { x, y, width, height }; `links` are { from, to } table ids.
+ */
+export function diagramStats(rects, links) {
+  const segments = [];
+  for (const [a, b] of uniquePairs(links)) {
+    const ra = rects.get(a);
+    const rb = rects.get(b);
+    if (!ra || !rb) continue;
+    segments.push({
+      a,
+      b,
+      x1: ra.x + ra.width / 2,
+      y1: ra.y + ra.height / 2,
+      x2: rb.x + rb.width / 2,
+      y2: rb.y + rb.height / 2,
+    });
+  }
+  let crossings = 0;
+  for (let i = 0; i < segments.length; i++) {
+    const p = segments[i];
+    for (let j = i + 1; j < segments.length; j++) {
+      const q = segments[j];
+      if (p.a === q.a || p.a === q.b || p.b === q.a || p.b === q.b) continue;
+      if (segmentsCross(p, q)) crossings++;
+    }
+  }
+  let throughTables = 0;
+  let length = 0;
+  // Shrink tables a little, so a line grazing a corner doesn't count.
+  const inset = [...rects].map(([id, r]) => [id, { x: r.x + 4, y: r.y + 4, width: r.width - 8, height: r.height - 8 }]);
+  for (const s of segments) {
+    length += Math.hypot(s.x2 - s.x1, s.y2 - s.y1);
+    for (const [id, r] of inset) {
+      if (id !== s.a && id !== s.b && r.width > 0 && r.height > 0 && segmentHitsRect(s, r)) throughTables++;
+    }
+  }
+  return { crossings, throughTables, length };
+}
+
+/** One dagre run for a group of tables, with clusters for user-defined groups. */
+function tidyRun(ids, sizes, links, clusterOf, { dir, ranker, nodesep, ranksep, order }) {
+  const hasClusters = ids.some((id) => clusterOf.has(id));
+  const g = new dagre.graphlib.Graph({ multigraph: true, compound: hasClusters });
+  g.setGraph({ rankdir: dir, ranker, nodesep, ranksep, edgesep: 12, marginx: 0, marginy: 0 });
+  g.setDefaultEdgeLabel(() => ({}));
+  for (const id of order) {
+    g.setNode(id, { ...sizes.get(id) });
+    if (clusterOf.has(id)) {
+      const c = `\u0000cluster:${clusterOf.get(id)}`;
+      // Room for the group's header and border.
+      if (!g.hasNode(c)) g.setNode(c, { paddingTop: 48, paddingBottom: 24, paddingLeft: 24, paddingRight: 24 });
+      g.setParent(id, c);
+    }
+  }
+  links.forEach(({ from, to }, i) => {
+    if (from !== to) g.setEdge(from, to, {}, `e${i}`);
+  });
+  dagre.layout(g);
+
+  const raw = new Map();
+  for (const id of ids) {
+    const { x, y, width, height } = g.node(id);
+    raw.set(id, { x: x - width / 2, y: y - height / 2, width, height });
+  }
+  return raw;
+}
+
+/** Moves a set of rects so the top-left of their bounds is at 0,0. */
+function normalise(rects) {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const r of rects.values()) {
+    minX = Math.min(minX, r.x);
+    minY = Math.min(minY, r.y);
+    maxX = Math.max(maxX, r.x + r.width);
+    maxY = Math.max(maxY, r.y + r.height);
+  }
+  const out = new Map([...rects].map(([id, r]) => [id, { ...r, x: r.x - minX, y: r.y - minY }]));
+  return { rects: out, width: maxX - minX, height: maxY - minY };
+}
+
+/**
+ * Lays the diagram out for the tidiest view. Takes the same model and options
+ * as `buildGraph`, plus:
+ *
+ *   groups:  [{ id, members }] — user-defined groups, kept together,
+ *   links:   extra { from, to } table links to lay out by (e.g. lineage),
+ *   current: { [id]: { x, y } } — where the tables are now, to report on,
+ *   budgetMs: how long to spend searching (roughly).
+ *
+ * Returns { positions: { [id]: { x, y } }, before, after, tried }, where
+ * `before`/`after` are `diagramStats` for the current and tidied arrangement.
+ */
+export function tidyLayout(
+  model,
+  {
+    columnMode = 'all',
+    showInferred = true,
+    viewport = DEFAULT_VIEWPORT,
+    groups = [],
+    links: extraLinks = [],
+    current = null,
+    budgetMs = 1500,
+  } = {},
+) {
+  const started = Date.now();
+  const conceptual = model.level === 'conceptual';
+  if (conceptual) columnMode = 'none';
+  const vp = viewport?.width > 0 && viewport?.height > 0 ? viewport : DEFAULT_VIEWPORT;
+
+  const tableIds = new Set(model.tables.map((t) => t.id));
+  const sizes = new Map();
+  for (const table of model.tables) {
+    const cols = visibleColumns(table, columnMode);
+    const hasMore = columnMode !== 'none' && cols.length < table.columns.length;
+    sizes.set(
+      table.id,
+      conceptual
+        ? { width: CONCEPT_WIDTH, height: CONCEPT_HEIGHT }
+        : { width: NODE_WIDTH, height: nodeHeight(cols.length, hasMore) },
+    );
+  }
+  const links = [
+    ...model.relationships
+      .filter((r) => tableIds.has(r.from.table) && tableIds.has(r.to.table) && (showInferred || !r.inferred))
+      .map((r) => ({ from: r.from.table, to: r.to.table })),
+    ...extraLinks.filter((l) => tableIds.has(l.from) && tableIds.has(l.to)),
+  ];
+
+  const clusterOf = new Map();
+  for (const g of groups ?? []) {
+    const members = (g.members ?? []).filter((id) => tableIds.has(id) && !clusterOf.has(id));
+    if (members.length > 1) for (const id of members) clusterOf.set(id, g.id);
+  }
+  // Tables in the same group are laid out together even when nothing links them.
+  const together = [...links.map((l) => ({ from: { table: l.from }, to: { table: l.to } }))];
+  const firstOf = new Map();
+  for (const [id, c] of clusterOf) {
+    if (firstOf.has(c)) together.push({ from: { table: firstOf.get(c) }, to: { table: id } });
+    else firstOf.set(c, id);
+  }
+  const components = connectedComponents([...tableIds], together);
+
+  const unit = conceptual ? (CONCEPT_WIDTH + CONCEPT_HEIGHT) / 2 : NODE_WIDTH;
+  const aspect = vp.width / vp.height;
+  const score = (stats, width, height) =>
+    stats.crossings * 10 +
+    stats.throughTables * 6 +
+    stats.length / unit +
+    // A slight preference for groups shaped like the screen.
+    Math.abs(Math.log(Math.max(width, 1) / Math.max(height, 1) / aspect)) * 2;
+
+  let tried = 0;
+  const totalLinks = Math.max(1, links.length);
+  let linksLeft = totalLinks;
+  const laid = components.map((ids) => {
+    const members = new Set(ids);
+    const own = links.filter((l) => members.has(l.from) && members.has(l.to));
+    if (ids.length === 1) {
+      const id = ids[0];
+      return { rects: new Map([[id, { x: 0, y: 0, ...sizes.get(id) }]]), ...sizes.get(id) };
+    }
+    // Each group gets a share of the time in proportion to its lines.
+    const share = Math.max(1, own.length) / linksLeft;
+    linksLeft = Math.max(1, linksLeft - own.length);
+    const deadline = Date.now() + Math.max(40, (budgetMs - (Date.now() - started)) * share);
+
+    const random = seeded(ids.length * 7919 + own.length);
+    const byDegree = [...ids].sort(
+      (a, b) =>
+        own.filter((l) => l.from === b || l.to === b).length - own.filter((l) => l.from === a || l.to === a).length,
+    );
+    const orders = [ids, [...ids].reverse(), byDegree, ...Array.from({ length: 4 }, () => shuffled(ids, random))];
+    const variants = [];
+    for (const order of orders) {
+      for (const ranker of ['network-simplex', 'tight-tree', 'longest-path']) {
+        for (const spread of [1, 1.6]) {
+          for (const dir of ['LR', 'TB']) {
+            variants.push({
+              dir,
+              ranker,
+              order,
+              nodesep: Math.round((conceptual ? 30 : 24) * spread),
+              ranksep: Math.round((dir === 'TB' ? 60 : conceptual ? 100 : 90) * spread),
+            });
+          }
+        }
+      }
+    }
+
+    let best = null;
+    for (const [i, v] of variants.entries()) {
+      // The first few (the plain layout each way) always run; the rest while time allows.
+      if (i >= 4 && Date.now() > deadline) break;
+      let raw;
+      try {
+        raw = tidyRun(ids, sizes, own, clusterOf, v);
+      } catch {
+        continue;
+      }
+      tried++;
+      const placed = normalise(raw);
+      const stats = diagramStats(placed.rects, own);
+      const s = score(stats, placed.width, placed.height);
+      if (!best || s < best.score - 1e-9) best = { ...placed, stats, score: s };
+      if (best.stats.crossings === 0 && best.stats.throughTables === 0 && i >= 12) break;
+    }
+    return best;
+  });
+
+  const packed = packToViewport(laid, vp);
+  const positions = {};
+  const finalRects = new Map();
+  laid.forEach((l, i) => {
+    const offset = packed.offsets[i];
+    for (const [id, r] of l.rects) {
+      positions[id] = { x: Math.round(offset.x + r.x), y: Math.round(offset.y + r.y) };
+      finalRects.set(id, { ...r, ...positions[id] });
+    }
+  });
+
+  let before = null;
+  if (current) {
+    const rects = new Map();
+    for (const id of tableIds) if (current[id]) rects.set(id, { ...sizes.get(id), ...current[id] });
+    before = diagramStats(rects, links);
+  }
+  return { positions, before, after: diagramStats(finalRects, links), tried };
+}
+
+/**
+ * Shift-drag in the right-angled view: how far to nudge a dragged table so its
+ * lines run straight. Each pair is one line's ends, the dragged table's
+ * (`mine`) and the other table's (`other`), as { x, y } points, with `side`
+ * the dragged table's handle side ('left' | 'right' | 'top' | 'bottom'). A line
+ * leaving from the left or right is straight when both ends share a y; from the
+ * top or bottom, when they share an x. The nearest alignment within
+ * `threshold` wins on each axis. Returns { dx, dy }.
+ */
+export function straightenSnap(pairs, threshold = 40) {
+  let dx = 0;
+  let dy = 0;
+  let bestX = threshold;
+  let bestY = threshold;
+  for (const { side, mine, other } of pairs) {
+    if (side === 'left' || side === 'right') {
+      const d = other.y - mine.y;
+      if (Math.abs(d) <= bestY) {
+        bestY = Math.abs(d);
+        dy = d;
+      }
+    } else if (side === 'top' || side === 'bottom') {
+      const d = other.x - mine.x;
+      if (Math.abs(d) <= bestX) {
+        bestX = Math.abs(d);
+        dx = d;
+      }
+    }
+  }
+  return { dx, dy };
+}

@@ -33,7 +33,7 @@ import Approvals from './pages/Approvals.jsx';
 import Writeback from './pages/Writeback.jsx';
 import UploadCsv from './pages/UploadCsv.jsx';
 import { api, sourceTableName } from './lib/api.js';
-import { CONCEPT_HEIGHT, CONCEPT_WIDTH, NODE_WIDTH, buildGraph, lineageHandles, nodeHeight, sideHandles, visibleColumns } from './lib/layout.js';
+import { CONCEPT_HEIGHT, CONCEPT_WIDTH, NODE_WIDTH, buildGraph, lineageHandles, nodeHeight, sideHandles, straightenSnap, tidyLayout, visibleColumns } from './lib/layout.js';
 import { LEVELS, deriveView } from './lib/modelLevels.js';
 import { applyStarFix, checkStarSchema, roleSuggestions, starTemplate, surrogateOf } from './lib/star.js';
 import {
@@ -541,6 +541,73 @@ export default function App() {
     }
   };
 
+  // Tidy up: searches many arrangements for the one with the fewest crossing
+  // lines (and lines over other tables), keeping user-defined groups together.
+  const [tidying, setTidying] = useState(false);
+  const tidyUp = () => {
+    if (!view?.tables.length || tidying) return;
+    setTidying(true);
+    setNotice('Tidying up…');
+    // Let the notice paint before the search, which can take a second or so.
+    setTimeout(() => {
+      try {
+        const box = canvasRef.current?.getBoundingClientRect();
+        const before = currentPositions();
+        // Lineage lines are laid out by too while they're shown.
+        const links =
+          showLineage || lineageFocus
+            ? Object.entries(proposal.derivations ?? {}).flatMap(([table, cols]) =>
+                Object.values(cols).flatMap((d) => d.sources.map((src) => ({ from: src.table, to: table }))),
+              )
+            : [];
+        const result = tidyLayout(view, {
+          columnMode,
+          viewport: box && { width: box.width, height: box.height },
+          groups: proposal.groups ?? [],
+          links,
+          current: before,
+        });
+        nextPositions.current = { positions: result.positions };
+        layout();
+        const changed = savedModel || proposal.tables.length;
+        if (changed) {
+          setDirty(true);
+          setRevision((r) => r + 1);
+        }
+        const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+        const { after, before: was } = result;
+        const summary = `${plural(after.crossings, 'line crossing')}${after.throughTables ? `, ${plural(after.throughTables, 'line')} over other tables` : ''}`;
+        const previously = was
+          ? ` (was ${plural(was.crossings, 'crossing')}${was.throughTables ? `, ${plural(was.throughTables, 'line')} over other tables` : ''})`
+          : '';
+        setNotice(
+          <>
+            Tidied up: {summary}{previously}.{' '}
+            <button
+              className="link"
+              onClick={(e) => {
+                e.stopPropagation();
+                nextPositions.current = { positions: before };
+                layout();
+                if (changed) {
+                  setDirty(true);
+                  setRevision((r) => r + 1);
+                }
+                setNotice('Restored the previous arrangement.');
+              }}
+            >
+              Undo
+            </button>
+          </>,
+        );
+      } catch (err) {
+        setNotice(`Couldn't tidy up: ${err.message}`);
+      } finally {
+        setTidying(false);
+      }
+    }, 30);
+  };
+
   const currentPositions = () => Object.fromEntries(rf.getNodes().filter((n) => !isGroupNode(n)).map((n) => [n.id, { ...n.position }]));
   // Removed tables keep their last position, so they come back where they were.
   const removedPositions = () =>
@@ -980,7 +1047,60 @@ export default function App() {
     clearSelection();
     setNotice(`Grouped ${members.length} tables as "${name}". Click its header to rename it; drag the header to move them together.`);
   };
-  const onNodesChangeWithGroups = (changes) => {
+  // Holding Shift while dragging a table in the right-angled view snaps it so
+  // its lines run straight (no bends) when they're close to it.
+  const shiftHeld = useRef(false);
+  useEffect(() => {
+    const down = (e) => {
+      if (e.key === 'Shift') shiftHeld.current = true;
+    };
+    const up = (e) => {
+      if (e.key === 'Shift') shiftHeld.current = false;
+    };
+    const reset = () => {
+      shiftHeld.current = false;
+    };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', reset);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', reset);
+    };
+  }, []);
+  const straighten = (changes) => {
+    const moving = changes.filter((c) => c.type === 'position' && c.position && !c.id?.startsWith('group:'));
+    if (!moving.length) return changes;
+    const ids = new Set(moving.map((c) => c.id));
+    // A handle's centre, for a node placed at `pos`.
+    const handleAt = (node, handleId, pos) => {
+      const bounds = node?.internals?.handleBounds;
+      const h = [...(bounds?.source ?? []), ...(bounds?.target ?? [])].find((b) => b.id === handleId);
+      return h && { x: pos.x + h.x + h.width / 2, y: pos.y + h.y + h.height / 2, side: h.position };
+    };
+    const pairs = [];
+    for (const c of moving) {
+      const me = rf.getInternalNode(c.id);
+      for (const e of rf.getEdges()) {
+        const mine = e.source === c.id ? 'source' : e.target === c.id ? 'target' : null;
+        if (!mine) continue;
+        const otherId = mine === 'source' ? e.target : e.source;
+        // Lines between tables that move together keep their shape anyway.
+        if (ids.has(otherId)) continue;
+        const other = rf.getInternalNode(otherId);
+        const a = handleAt(me, mine === 'source' ? e.sourceHandle : e.targetHandle, c.position);
+        const b = other && handleAt(other, mine === 'source' ? e.targetHandle : e.sourceHandle, other.internals.positionAbsolute);
+        if (a && b) pairs.push({ side: a.side, mine: a, other: b });
+      }
+    }
+    const { dx, dy } = straightenSnap(pairs, 48 / (rf.getViewport().zoom || 1));
+    if (!dx && !dy) return changes;
+    return changes.map((c) => (ids.has(c.id) ? { ...c, position: { x: c.position.x + dx, y: c.position.y + dy } } : c));
+  };
+
+  const onNodesChangeWithGroups = (input) => {
+    const changes = shiftHeld.current && lineStyle === 'smoothstep' ? straighten(input) : input;
     const rest = [];
     for (const c of changes) {
       if (!c.id?.startsWith('group:')) {
@@ -1483,11 +1603,21 @@ export default function App() {
             <label className="label">Lines</label>
             <div className="segmented">
               {LINE_STYLES.map((s) => (
-                <button key={s.id} className={lineStyle === s.id ? 'active' : ''} onClick={() => chooseLineStyle(s.id)}>
+                <button
+                  key={s.id}
+                  className={lineStyle === s.id ? 'active' : ''}
+                  onClick={() => chooseLineStyle(s.id)}
+                  title={s.id === 'smoothstep' ? 'Hold Shift while dragging a table to snap its lines straight' : undefined}
+                >
                   {s.label}
                 </button>
               ))}
             </div>
+            {lineStyle === 'smoothstep' && (
+              <div className="muted small" style={{ marginTop: 4 }}>
+                Hold Shift while dragging a table to straighten its lines.
+              </div>
+            )}
             <label className="label">Scroll wheel</label>
             <div className="segmented">
               {[['zoom', 'Zoom'], ['pan', 'Pan']].map(([id, label]) => (
@@ -1500,6 +1630,15 @@ export default function App() {
               <input type="checkbox" checked={showLineage} onChange={(e) => chooseShowLineage(e.target.checked)} />
               Show derived-column lineage
             </label>
+            <button
+              className="btn block"
+              style={{ marginTop: 8 }}
+              disabled={!view?.tables.length || tidying}
+              onClick={tidyUp}
+              title="Tries many arrangements and keeps the one with the fewest crossing lines and lines running over other tables. Groups stay together."
+            >
+              {tidying ? 'Tidying up…' : 'Tidy up diagram'}
+            </button>
           </section>
 
           {model && source !== 'demo' && source !== 'blank' && (
@@ -1804,6 +1943,14 @@ export default function App() {
                 onClick={autoLayout}
               >
                 ⟲
+              </button>
+              <button
+                className="react-flow__controls-button"
+                title="Tidy up: arrange for the fewest crossing lines"
+                disabled={tidying}
+                onClick={tidyUp}
+              >
+                ✦
               </button>
             </Controls>
             <MiniMap

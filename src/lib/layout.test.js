@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   CONCEPT_HEIGHT, CONCEPT_WIDTH, NODE_WIDTH, TABLE_HANDLE_BOTTOM, TABLE_HANDLE_IN, TABLE_HANDLE_OUT, TABLE_HANDLE_TOP,
-  buildGraph, connectedComponents, lineageHandles, nodeHeight, shelfPack, sideHandles,
+  buildGraph, connectedComponents, diagramStats, lineageHandles, nodeHeight, shelfPack, sideHandles, straightenSnap, tidyLayout,
 } from './layout.js';
 import { deriveView } from './modelLevels.js';
 import { demoModel } from '../../server/model.js';
@@ -149,4 +149,76 @@ test('lineage lines meet the column rows', () => {
   assert.deepEqual(lineageHandles('cost', 'labour', box(0, 300, ['cost']), box(0, 0, ['labour'])), { sourceHandle: 'cost-out', targetHandle: 'labour-out' });
   // A column not shown: join the tables.
   assert.deepEqual(lineageHandles('cost', 'labour', box(0, 300, []), box(0, 0, ['labour'])), { sourceHandle: TABLE_HANDLE_TOP, targetHandle: TABLE_HANDLE_BOTTOM });
+});
+
+test('diagramStats counts crossing lines and lines over other tables', () => {
+  const box = (x, y) => ({ x, y, width: 100, height: 60 });
+  // a—b and c—d cross like an X; e sits on the a—b line.
+  const rects = new Map([['a', box(0, 0)], ['b', box(400, 400)], ['c', box(400, 0)], ['d', box(0, 400)], ['e', box(200, 200)]]);
+  const stats = diagramStats(rects, [{ from: 'a', to: 'b' }, { from: 'c', to: 'd' }, { from: 'b', to: 'a' }]);
+  assert.equal(stats.crossings, 1);
+  assert.equal(stats.throughTables, 2);
+  // Lines sharing a table don't count as crossing.
+  assert.equal(diagramStats(rects, [{ from: 'a', to: 'b' }, { from: 'a', to: 'c' }]).crossings, 0);
+});
+
+test('tidyLayout reduces line crossings and leaves no overlapping tables', () => {
+  let seed = 7;
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const tables = Array.from({ length: 30 }, (_, i) => table(`t${i}`, 3 + (i % 5)));
+  const relationships = [];
+  for (let i = 0; i < 45; i++) {
+    const a = Math.floor(random() * 30);
+    const b = Math.floor(random() * 30);
+    if (a !== b) relationships.push({ id: `r${i}`, from: { table: `s.t${a}`, columns: ['c1'] }, to: { table: `s.t${b}`, columns: ['c0'] } });
+  }
+  const model = { tables, relationships };
+  const plain = buildGraph(model);
+  const current = Object.fromEntries(plain.nodes.map((n) => [n.id, n.position]));
+  const result = tidyLayout(model, { current, budgetMs: 800 });
+  assert.equal(Object.keys(result.positions).length, 30);
+  assert.ok(result.after.crossings <= result.before.crossings, `${result.after.crossings} > ${result.before.crossings}`);
+  assert.ok(result.after.crossings + result.after.throughTables < result.before.crossings + result.before.throughTables);
+  const byId = new Map(tables.map((t) => [t.id, t]));
+  const nodes = Object.entries(result.positions).map(([id, position]) => ({ id, position }));
+  const h = (n) => nodeHeight(byId.get(n.id).columns.length);
+  assert.equal(overlaps(nodes, () => NODE_WIDTH, (a, b) => (a.position.y < b.position.y ? h(a) : h(b))), false);
+});
+
+test('tidyLayout keeps a group together with no other table inside its box', () => {
+  const model = demoModel();
+  const ids = model.tables.map((t) => t.id);
+  const groups = [{ id: 'g1', members: [ids[0], ids[5], ids[8]] }, { id: 'g2', members: [ids[2], ids[3]] }];
+  const { positions } = tidyLayout(model, { groups, budgetMs: 300 });
+  const size = (id) => ({ width: NODE_WIDTH, height: nodeHeight(model.tables.find((t) => t.id === id).columns.length) });
+  for (const g of groups) {
+    // The group box as App.jsx draws it: members' bounds plus padding and a header.
+    const x0 = Math.min(...g.members.map((id) => positions[id].x)) - 16;
+    const y0 = Math.min(...g.members.map((id) => positions[id].y)) - 40;
+    const x1 = Math.max(...g.members.map((id) => positions[id].x + size(id).width)) + 16;
+    const y1 = Math.max(...g.members.map((id) => positions[id].y + size(id).height)) + 16;
+    for (const id of ids.filter((i) => !g.members.includes(i))) {
+      const p = positions[id];
+      const s = size(id);
+      assert.ok(!(p.x < x1 && p.x + s.width > x0 && p.y < y1 && p.y + s.height > y0), `${id} inside ${g.id}`);
+    }
+  }
+});
+
+test('tidyLayout lays tables out by extra links such as lineage', () => {
+  const model = { tables: [table('a'), table('b'), table('c')], relationships: [] };
+  const { after } = tidyLayout(model, { links: [{ from: 's.a', to: 's.b' }, { from: 's.b', to: 's.c' }], budgetMs: 100 });
+  assert.equal(after.crossings, 0);
+  assert.ok(after.length > 0);
+});
+
+test('straightenSnap lines up the nearest line on each axis', () => {
+  const pairs = [
+    { side: 'right', mine: { x: 0, y: 100 }, other: { x: 300, y: 112 } },
+    { side: 'left', mine: { x: 0, y: 140 }, other: { x: -300, y: 135 } },
+    { side: 'bottom', mine: { x: 50, y: 0 }, other: { x: 80, y: 400 } },
+  ];
+  assert.deepEqual(straightenSnap(pairs), { dx: 30, dy: -5 });
+  // Too far to snap: stays put.
+  assert.deepEqual(straightenSnap([{ side: 'right', mine: { x: 0, y: 0 }, other: { x: 300, y: 200 } }]), { dx: 0, dy: 0 });
 });
