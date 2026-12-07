@@ -10,6 +10,8 @@ import {
   addOtherTable,
   removeOtherTable,
   setMeta,
+  setDerivation,
+  renameDerivedColumns,
   setAnchor,
   tableScope,
   excludeTable,
@@ -424,4 +426,23 @@ test('imported SSIS packages are kept with the model, within limits', () => {
   assert.deepEqual(p.packages[0], { id: 'a', name: 'Load', file: 'Load.dtsx', importedAt: '2026-12-06', source: { queries: [{ sql: 'select 1' }] } });
   assert.deepEqual(validateProposal({}).packages, []);
   assert.throws(() => validateProposal({ packages: [{ name: 'Big', source: { sql: 'x'.repeat(600_000) } }] }), /too large/);
+});
+
+test('derived columns: set, cleaned, follow renames and removals', () => {
+  let p = validateProposal({ tables: [request] });
+  p = setDerivation(p, 'maximo.service_request', 'assetnum', { rule: ' upper(asset.code) ', sources: [{ table: 'maximo.asset', column: 'code' }, { table: '', column: 'x' }] });
+  assert.deepEqual(p.derivations, { 'maximo.service_request': { assetnum: { rule: 'upper(asset.code)', sources: [{ table: 'maximo.asset', column: 'code' }] } } });
+  assert.deepEqual(validateProposal(p).derivations, p.derivations);
+  assert.deepEqual(setDerivation(p, 'maximo.service_request', 'assetnum', null).derivations, {});
+  assert.deepEqual(setDerivation(p, 'maximo.service_request', 'x', { rule: '' }).derivations, p.derivations, 'no rule, no derivation');
+
+  const renamed = upsertEntity(p, 'maximo', { ...p.tables[0], name: 'customer_request' }, 'service_request');
+  assert.deepEqual(Object.keys(renamed.derivations), ['maximo.customer_request']);
+  assert.deepEqual(removeEntity(renamed, 'maximo', 'customer_request').derivations, {});
+  assert.deepEqual(renameDerivedColumns(p.derivations, 'maximo.service_request', { assetnum: 'asset_no' }, new Set(['asset_no'])), {
+    'maximo.service_request': { asset_no: p.derivations['maximo.service_request'].assetnum },
+  });
+  assert.deepEqual(renameDerivedColumns(p.derivations, 'maximo.service_request', {}, new Set()), {}, 'a removed column loses its derivation');
+  const moved = retargetContent(p, 'maximo', 'main.maximo');
+  assert.deepEqual(moved.derivations['main.maximo.service_request'].assetnum.sources, [{ table: 'main.maximo.asset', column: 'code' }]);
 });

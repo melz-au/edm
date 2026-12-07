@@ -20,6 +20,10 @@ Under **Package source → Databricks SQL** it converts to a Unity Catalog scrip
 the dimension DDL, the purge statement, views for the source and lookup queries,
 and an `INSERT INTO factworkorder ... SELECT` that joins the lookups.
 
+Its source query reads `COALESCE(w.ACTLABCOST, 0) AS ACTLABCOST`, so
+`FactWorkOrder.LabourCost` is imported as a derived column (**ƒx**) of
+`WORKORDER.ACTLABCOST`.
+
 Importing it proposes six tables and four relationships, including
 `FactWorkOrder.AssetKey → DimAsset.AssetKey` and
 `FactWorkOrder.ReportDateKey → DimDate.DateKey` from the lookups. It doesn't

@@ -21,6 +21,8 @@
 //              around tables; a table is in at most one group
 //     packages: [{ id, name, file, importedAt, source }]   SSIS packages imported
 //              into the model, with what they contain (see dtsx.js), for reference
+//     derivations: { [tableId]: { [column]: { rule, sources: [{ table, column }] } } }
+//              columns whose values are computed (e.g. COALESCE(a, b)) and what from
 //   }
 // `star` classifies tables for star schema modelling (see star.js).
 // `references.table` is a table id from the merged model (existing or
@@ -37,7 +39,7 @@ const TYPE = /^[A-Za-z][A-Za-z0-9_ ]*(\([0-9, ]+\))?(\[\])?$/;
 export const LIMITS = {
   tables: 200, columns: 300, comment: 1000, type: 64, relationships: 500, phrase: 100,
   included: 500, description: 2000, notes: 5000, owner: 200, tags: 20, tag: 40, name: 100, groups: 100,
-  packages: 20, packageSource: 500_000,
+  packages: 20, packageSource: 500_000, rule: 2000, ruleSources: 20,
 };
 
 // 'none' leaves an end unspecified: no marker is drawn there. 'arrow' draws a
@@ -66,7 +68,7 @@ export function cardinalityText(fromEnd, toEnd) {
 
 export const emptyProposal = () => ({
   tables: [], positions: {}, relationships: [], cardinality: {}, star: {}, excluded: [], included: [], meta: {}, anchors: {},
-  groups: [], packages: [],
+  groups: [], packages: [], derivations: {},
 });
 
 export const GROUP_COLORS = ['slate', 'blue', 'green', 'amber', 'rose', 'violet'];
@@ -251,7 +253,68 @@ export function validateProposal(content) {
     }
     return { id: str(pk?.id).slice(0, 50) || name, name, file: str(pk?.file).slice(0, 300) || null, importedAt: str(pk?.importedAt).slice(0, 40) || null, source };
   });
-  return { tables: out, positions, relationships, cardinality, star, excluded, included, meta, anchors, groups, packages };
+  const derivations = {};
+  for (const [tableId, cols] of Object.entries(content.derivations ?? {}).slice(0, 2000)) {
+    if (tableId.length > 300 || !cols || typeof cols !== 'object') continue;
+    for (const [column, d] of Object.entries(cols).slice(0, LIMITS.columns)) {
+      const clean = cleanDerivation(d);
+      if (column.length <= 200 && clean) (derivations[tableId] ??= {})[column] = clean;
+    }
+  }
+  return { tables: out, positions, relationships, cardinality, star, excluded, included, meta, anchors, groups, packages, derivations };
+}
+
+/** A derivation trimmed to the limits; null when it has no rule. */
+function cleanDerivation(d) {
+  const rule = str(d?.rule).slice(0, LIMITS.rule);
+  if (!rule) return null;
+  const sources = (Array.isArray(d.sources) ? d.sources : [])
+    .map((x) => ({ table: str(x?.table).slice(0, 300), column: str(x?.column).slice(0, 200) }))
+    .filter((x) => x.table && x.column)
+    .slice(0, LIMITS.ruleSources);
+  return { rule, sources };
+}
+
+/** Marks a column as derived ({ rule, sources }), or not (null). */
+export function setDerivation(proposal, tableId, column, derivation) {
+  const derivations = { ...(proposal.derivations ?? {}) };
+  const cols = { ...(derivations[tableId] ?? {}) };
+  const clean = derivation ? cleanDerivation(derivation) : null;
+  if (clean) cols[column] = clean;
+  else delete cols[column];
+  if (Object.keys(cols).length) derivations[tableId] = cols;
+  else delete derivations[tableId];
+  return { ...proposal, derivations };
+}
+
+/**
+ * Keeps a table's derivations in step with column renames and removals made in
+ * the entity editor (as renameStarColumns does for star annotations).
+ */
+export function renameDerivedColumns(derivations, id, renames, remaining) {
+  const cols = derivations?.[id];
+  if (!cols) return derivations;
+  const next = {};
+  for (const [col, d] of Object.entries(cols)) {
+    const name = renames[col] ?? col;
+    if (remaining.has(name)) next[name] = d;
+  }
+  const out = { ...derivations };
+  if (Object.keys(next).length) out[id] = next;
+  else delete out[id];
+  return out;
+}
+
+/** Moves a table's derivations, and sources that point at it, to a new id. */
+function moveDerivations(derivations = {}, oldId, newId) {
+  return Object.fromEntries(
+    Object.entries(derivations).map(([id, cols]) => [
+      id === oldId ? newId : id,
+      Object.fromEntries(
+        Object.entries(cols).map(([c, d]) => [c, { ...d, sources: d.sources.map((x) => (x.table === oldId ? { ...x, table: newId } : x)) }]),
+      ),
+    ]),
+  );
 }
 
 /** A new group of tables, taking them out of any group they were in. */
@@ -575,7 +638,9 @@ export function removeEntity(proposal, scope, name, { keepReferences = false } =
   const meta = { ...(proposal.meta ?? {}) };
   if (!keepReferences) delete meta[id];
   const groups = keepReferences ? proposal.groups : (proposal.groups ?? []).map((g) => ({ ...g, members: g.members.filter((m) => m !== id) }));
-  return { ...proposal, tables, positions, relationships, cardinality, star, meta, groups };
+  const derivations = { ...(proposal.derivations ?? {}) };
+  if (!keepReferences) delete derivations[id];
+  return { ...proposal, tables, positions, relationships, cardinality, star, meta, groups, derivations };
 }
 
 /** Adds or replaces (by its previous name) a proposed entity, renaming references to it. */
@@ -614,7 +679,8 @@ export function upsertEntity(proposal, scope, entity, previousName = null) {
     delete meta[oldId];
   }
   const groups = (proposal.groups ?? []).map((g) => (renamed ? { ...g, members: g.members.map((m) => (m === oldId ? newId : m)) } : g));
-  return { ...proposal, tables, positions, relationships, cardinality, star, meta, anchors, groups };
+  const derivations = renamed ? moveDerivations(proposal.derivations, oldId, newId) : proposal.derivations;
+  return { ...proposal, tables, positions, relationships, cardinality, star, meta, anchors, groups, derivations };
 }
 
 /**
@@ -706,5 +772,11 @@ export function retargetContent(content, fromScope, toScope) {
     meta: moveKeys(content.meta),
     anchors: moveKeys(content.anchors),
     groups: (content.groups ?? []).map((g) => ({ ...g, members: (g.members ?? []).map(move) })),
+    derivations: Object.fromEntries(
+      Object.entries(content.derivations ?? {}).map(([id, cols]) => [
+        move(id),
+        Object.fromEntries(Object.entries(cols ?? {}).map(([c, d]) => [c, { ...d, sources: (d?.sources ?? []).map((x) => ({ ...x, table: move(x.table) })) }])),
+      ]),
+    ),
   };
 }

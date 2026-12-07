@@ -56,6 +56,8 @@ import {
   excludeTable,
   includeTable,
   renameStarColumns,
+  renameDerivedColumns,
+  setDerivation,
   retargetContent,
   upsertEntity,
   scopeName,
@@ -516,6 +518,7 @@ export default function App() {
     anchors: proposal.anchors ?? {},
     groups: proposal.groups ?? [],
     packages: proposal.packages ?? [],
+    derivations: proposal.derivations ?? {},
     relationships: proposal.relationships ?? [],
     cardinality: proposal.cardinality ?? {},
     star: proposal.star ?? {},
@@ -580,7 +583,8 @@ export default function App() {
     const previous = editing.name;
     const id = proposedTableId(scope, name);
     const entity = next.tables.find((t) => t.name === name);
-    next = { ...next, star: renameStarColumns(next.star, id, renames, new Set(entity.columns.map((c) => c.name))) };
+    const remaining = new Set(entity.columns.map((c) => c.name));
+    next = { ...next, star: renameStarColumns(next.star, id, renames, remaining), derivations: renameDerivedColumns(next.derivations, id, renames, remaining) };
     const positions = currentPositions();
     if (previous !== name) {
       const oldId = proposedTableId(scope, previous);
@@ -1127,6 +1131,7 @@ export default function App() {
           editor: n.id === editorFor?.id ? editorFor.props : undefined,
           star: starByTable.get(n.id),
           meta: metaOf(n.data.table),
+          derived: proposal.derivations?.[n.id],
           // Conceptual view: double-click an entity's name to propose a business name.
           onRename: level === 'conceptual' && scope && !n.data.table.external && !editing
             ? (name) => renameRef.current(n.id, name)
@@ -1170,7 +1175,7 @@ export default function App() {
     groupBoxes.current = new Map(groupNodes.map((n) => [n.id, n.position]));
 
     return { displayNodes: [...groupNodes, ...displayNodes], displayEdges };
-  }, [nodes, edges, activeId, selectedId, query, categoricalByTable, piiByTable, dqScores, editorFor, starByTable, proposal.meta, proposal.anchors, level, scope, editing, lineStyle, proposal.groups]);
+  }, [nodes, edges, activeId, selectedId, query, categoricalByTable, piiByTable, dqScores, editorFor, starByTable, proposal.meta, proposal.anchors, level, scope, editing, lineStyle, proposal.groups, proposal.derivations]);
 
   const filteredTables = useMemo(
     () =>
@@ -1840,6 +1845,13 @@ export default function App() {
               sampleSource={!selectedTable.external && !selectedTable.proposed && (source === 'demo' || canProfile) ? source : null}
               starAnnotation={scope ? star[selectedTable.id] ?? null : undefined}
               starIssues={starIssues.filter((i) => i.table === selectedTable.id)}
+              derivations={scope && !selectedTable.external ? proposal.derivations?.[selectedTable.id] ?? {} : null}
+              onDerivationChange={(column, d) => editProposal(setDerivation(proposal, selectedTable.id, column, d))}
+              resolveTable={(text) => {
+                // "Customer" or "dbo.Customer" → the table on the diagram with that name or label, else as typed.
+                const name = text.split('.').pop().toLowerCase();
+                return [...tablesById.values()].find((t) => t.name.toLowerCase() === name || t.label?.toLowerCase() === name)?.id ?? text;
+              }}
               onStarChange={scope && !selectedTable.external ? (a) => setStar(selectedTable.id, a) : null}
               onStarFix={fixStar}
               onShowDdl={selectedTable.proposed ? () => setDialog({ type: 'ddl', only: [selectedTable.id], title: `DDL for ${selectedTable.name}` }) : null}

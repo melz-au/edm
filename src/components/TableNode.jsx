@@ -23,7 +23,7 @@ const TYPE_BADGE = {
 function TableNode({ data }) {
   // A proposed entity being edited is its own form.
   if (data.editor) return <EntityEditor {...data.editor} />;
-  const { table, columnMode, level, highlightColumns, categorical, pii, dq, star, meta } = data;
+  const { table, columnMode, level, highlightColumns, categorical, pii, dq, star, meta, derived } = data;
   const [renaming, setRenaming] = useState(false);
   const columns = visibleColumns(table, columnMode);
   const pkLabel = pkLabels(table);
@@ -114,7 +114,7 @@ function TableNode({ data }) {
         <div
           key={c.name}
           className={`table-node__row${highlightColumns?.has(c.name) ? ' highlight' : ''}`}
-          title={[c.comment, level !== 'physical' && `${c.name}: ${c.type}`].filter(Boolean).join('\n') || undefined}
+          title={[derived?.[c.name] && `Derived: ${derived[c.name].rule}`, c.comment, level !== 'physical' && `${c.name}: ${c.type}`].filter(Boolean).join('\n') || undefined}
         >
           <Handle type="source" position={Position.Left} id={`${c.name}-in`} className="erd-handle" />
           <span className="table-node__keys">
@@ -129,12 +129,13 @@ function TableNode({ data }) {
             )}
             {star?.bk.has(c.name) && <span className="key bk" title="Business key">BK</span>}
             {c.fk && <span className="key fk" title="Foreign key">FK</span>}
+            {derived?.[c.name] && <span className="key derived" title={`Derived: ${derived[c.name].rule}`}>ƒx</span>}
             {pii?.has(c.name) && (
               <span className={`key pii ${pii.get(c.name).sensitivity}`} title={`Personal data: ${pii.get(c.name).label}`}>PII</span>
             )}
             {categorical?.has(c.name) && !pii?.has(c.name) && <span className="key cat" title="Categorical field">CAT</span>}
           </span>
-          <span className={`table-node__col${c.nullable ? '' : ' required'}`}>{c.label ?? c.name}</span>
+          <span className={`table-node__col${c.nullable ? '' : ' required'}${derived?.[c.name] ? ' derived' : ''}`}>{c.label ?? c.name}</span>
           <span className="table-node__type">{c.displayType ?? c.type}</span>
           <Handle type="source" position={Position.Right} id={`${c.name}-out`} className="erd-handle" />
         </div>

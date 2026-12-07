@@ -7,6 +7,7 @@ import DataQuality from './DataQuality.jsx';
 import StarSection from './StarSection.jsx';
 import MetaSection from './MetaSection.jsx';
 import SampleSection from './SampleSection.jsx';
+import DerivationSection from './DerivationSection.jsx';
 import { pkLabels } from '../lib/modelLevels.js';
 
 function ProfileSection({ table, profile, canProfile, onProfile, linked, mapped, onCreateCodeSet, onMapCodes }) {
@@ -151,6 +152,9 @@ export default function TableDetails({
   meta,
   onMetaChange,
   sampleSource,
+  derivations,
+  onDerivationChange,
+  resolveTable,
   groups,
   onGroupChange,
   onShowDdl,
@@ -290,15 +294,28 @@ export default function TableDetails({
               <td className="keys">
                 {c.pk && <span className="key pk">{pkLabel.get(c.name)}</span>}
                 {c.fk && <span className="key fk">FK</span>}
+                {derivations?.[c.name] && <span className="key derived" title={`Derived: ${derivations[c.name].rule}`}>ƒx</span>}
                 {piiNames.has(c.name) && <span className="key pii">PII</span>}
                 {categorical.has(c.name) && !piiNames.has(c.name) && <span className="key cat">CAT</span>}
               </td>
-              <td className={c.nullable ? '' : 'required'}>{c.label ?? c.name}</td>
+              <td className={`${c.nullable ? '' : 'required'}${derivations?.[c.name] ? ' derived' : ''}`}>{c.label ?? c.name}</td>
               <td className="type">{c.displayType ?? c.type}</td>
             </tr>
           ))}
         </tbody>
       </table>
+
+      {derivations && (
+        <DerivationSection
+          key={table.id}
+          table={table}
+          derivations={derivations}
+          tableLabel={label}
+          resolveTable={resolveTable}
+          onSelect={onSelect}
+          onChange={onDerivationChange}
+        />
+      )}
 
       {sampleSource && (
         <SampleSection

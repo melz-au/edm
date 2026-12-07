@@ -138,6 +138,24 @@ export default function DtsxDialog({ source: modelSource, scope, model, proposal
             </>
           )}
 
+          {review.derivations?.length > 0 && (
+            <>
+              <h4>Derived columns</h4>
+              <ul className="dtsx-review__list">
+                {review.derivations.map((d) => (
+                  <li key={d.key}>
+                    <label className={review.entities.some((e) => e.id === d.id && (e.status !== 'new' || entities.has(e.key))) ? '' : 'muted'}>
+                      <span className="key derived">ƒx</span>
+                      <strong>{d.name}.{d.column}</strong>
+                      <code className="dtsx-review__rule">= {d.rule}</code>
+                    </label>
+                    <div className="muted small dtsx-review__origin">From {d.via}; added with its table</div>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+
           {review.notes.length > 0 && (
             <>
               <h4>Notes</h4>

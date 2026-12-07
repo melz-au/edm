@@ -151,7 +151,19 @@ You can design new tables on top of a schema's ERD and save the result as a
    proposed entity the description is also its comment in generated DDL. A ✎
    on the diagram marks an entity with notes (hover it to read them), and the
    table search also matches descriptions, owners, tags and notes.
-8. **Browse other schemas.** Once a data model is in use (it has changes or
+8. **Derived columns.** A column computed from others, such as
+   `COALESCE(customer.mobile_phone, customer.home_phone)`, can be marked as
+   derived: **+ Mark a column as derived** under **Derived columns** in its
+   table's details panel, with the rule and the columns it reads
+   (`table.column, ...`). It shows an italic name and an **ƒx** badge on the
+   diagram (the rule on hover); the details panel lists each rule with links to
+   its source tables. Derivations are saved with the data model and follow
+   renames. Importing an SSIS package fills them in: a destination column filled
+   from an expression in a source query (`COALESCE(...) AS x`, `x = ...`) or from
+   a Derived Column component is marked with that expression, traced back to
+   its source columns, and the columns the expression reads are added to their
+   own tables (not the expression).
+9. **Browse other schemas.** Once a data model is in use (it has changes or
    is saved), the Catalog and Schema pickers only change the table list in the
    sidebar: the canvas keeps the data model. While you browse another schema,
    **+ Add** puts one of its tables into the model, next to the tables already
@@ -161,10 +173,10 @@ You can design new tables on top of a schema's ERD and save the result as a
    are unsaved changes. With no data model in use, the canvas follows the
    pickers as before. Tables can only be added from the model's own source
    (Unity Catalog or Lakebase).
-9. **Save as…** stores the model in Lakebase with a name and description:
+10. **Save as…** stores the model in Lakebase with a name and description:
    the proposed entities, drawn relationships, cardinalities, the tables left
    out or added from other schemas, entity descriptions and notes, groups,
-   and where every table sits on the diagram. **Save**
+   derived columns, and where every table sits on the diagram. **Save**
    stores a new version. Dragging tables or re-running the layout counts as a
    change.
 
