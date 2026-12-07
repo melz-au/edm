@@ -12,6 +12,10 @@ configuration.
   of related tables and unrelated tables are packed into rows sized to the
   window's shape. With columns hidden, long chains can flow top-to-bottom. Use
   the re-layout button (⟲) after resizing the window.
+- In the **Right-angled** line style, hold **Shift** while dragging a table to
+  straighten its lines. When a line to another table is close to straight, the
+  table snaps so the line has no bends (level for lines leaving a side, plumb
+  for lines leaving the top or bottom). Release Shift to move freely again.
 - **Tidy up diagram** (in the sidebar, or ✦ in the diagram controls) searches for
   the tidiest arrangement. For each group of linked tables it tries many
   layouts: left-to-right and top-to-bottom, three ranking methods, two spacings

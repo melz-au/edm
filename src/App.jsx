@@ -33,7 +33,7 @@ import Approvals from './pages/Approvals.jsx';
 import Writeback from './pages/Writeback.jsx';
 import UploadCsv from './pages/UploadCsv.jsx';
 import { api, sourceTableName } from './lib/api.js';
-import { CONCEPT_HEIGHT, CONCEPT_WIDTH, NODE_WIDTH, buildGraph, lineageHandles, nodeHeight, sideHandles, tidyLayout, visibleColumns } from './lib/layout.js';
+import { CONCEPT_HEIGHT, CONCEPT_WIDTH, NODE_WIDTH, buildGraph, lineageHandles, nodeHeight, sideHandles, straightenSnap, tidyLayout, visibleColumns } from './lib/layout.js';
 import { LEVELS, deriveView } from './lib/modelLevels.js';
 import { applyStarFix, checkStarSchema, roleSuggestions, starTemplate, surrogateOf } from './lib/star.js';
 import {
@@ -1047,7 +1047,60 @@ export default function App() {
     clearSelection();
     setNotice(`Grouped ${members.length} tables as "${name}". Click its header to rename it; drag the header to move them together.`);
   };
-  const onNodesChangeWithGroups = (changes) => {
+  // Holding Shift while dragging a table in the right-angled view snaps it so
+  // its lines run straight (no bends) when they're close to it.
+  const shiftHeld = useRef(false);
+  useEffect(() => {
+    const down = (e) => {
+      if (e.key === 'Shift') shiftHeld.current = true;
+    };
+    const up = (e) => {
+      if (e.key === 'Shift') shiftHeld.current = false;
+    };
+    const reset = () => {
+      shiftHeld.current = false;
+    };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', reset);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', reset);
+    };
+  }, []);
+  const straighten = (changes) => {
+    const moving = changes.filter((c) => c.type === 'position' && c.position && !c.id?.startsWith('group:'));
+    if (!moving.length) return changes;
+    const ids = new Set(moving.map((c) => c.id));
+    // A handle's centre, for a node placed at `pos`.
+    const handleAt = (node, handleId, pos) => {
+      const bounds = node?.internals?.handleBounds;
+      const h = [...(bounds?.source ?? []), ...(bounds?.target ?? [])].find((b) => b.id === handleId);
+      return h && { x: pos.x + h.x + h.width / 2, y: pos.y + h.y + h.height / 2, side: h.position };
+    };
+    const pairs = [];
+    for (const c of moving) {
+      const me = rf.getInternalNode(c.id);
+      for (const e of rf.getEdges()) {
+        const mine = e.source === c.id ? 'source' : e.target === c.id ? 'target' : null;
+        if (!mine) continue;
+        const otherId = mine === 'source' ? e.target : e.source;
+        // Lines between tables that move together keep their shape anyway.
+        if (ids.has(otherId)) continue;
+        const other = rf.getInternalNode(otherId);
+        const a = handleAt(me, mine === 'source' ? e.sourceHandle : e.targetHandle, c.position);
+        const b = other && handleAt(other, mine === 'source' ? e.targetHandle : e.sourceHandle, other.internals.positionAbsolute);
+        if (a && b) pairs.push({ side: a.side, mine: a, other: b });
+      }
+    }
+    const { dx, dy } = straightenSnap(pairs, 48 / (rf.getViewport().zoom || 1));
+    if (!dx && !dy) return changes;
+    return changes.map((c) => (ids.has(c.id) ? { ...c, position: { x: c.position.x + dx, y: c.position.y + dy } } : c));
+  };
+
+  const onNodesChangeWithGroups = (input) => {
+    const changes = shiftHeld.current && lineStyle === 'smoothstep' ? straighten(input) : input;
     const rest = [];
     for (const c of changes) {
       if (!c.id?.startsWith('group:')) {
@@ -1550,11 +1603,21 @@ export default function App() {
             <label className="label">Lines</label>
             <div className="segmented">
               {LINE_STYLES.map((s) => (
-                <button key={s.id} className={lineStyle === s.id ? 'active' : ''} onClick={() => chooseLineStyle(s.id)}>
+                <button
+                  key={s.id}
+                  className={lineStyle === s.id ? 'active' : ''}
+                  onClick={() => chooseLineStyle(s.id)}
+                  title={s.id === 'smoothstep' ? 'Hold Shift while dragging a table to snap its lines straight' : undefined}
+                >
                   {s.label}
                 </button>
               ))}
             </div>
+            {lineStyle === 'smoothstep' && (
+              <div className="muted small" style={{ marginTop: 4 }}>
+                Hold Shift while dragging a table to straighten its lines.
+              </div>
+            )}
             <label className="label">Scroll wheel</label>
             <div className="segmented">
               {[['zoom', 'Zoom'], ['pan', 'Pan']].map(([id, label]) => (

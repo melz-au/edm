@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   CONCEPT_HEIGHT, CONCEPT_WIDTH, NODE_WIDTH, TABLE_HANDLE_BOTTOM, TABLE_HANDLE_IN, TABLE_HANDLE_OUT, TABLE_HANDLE_TOP,
-  buildGraph, connectedComponents, diagramStats, lineageHandles, nodeHeight, shelfPack, sideHandles, tidyLayout,
+  buildGraph, connectedComponents, diagramStats, lineageHandles, nodeHeight, shelfPack, sideHandles, straightenSnap, tidyLayout,
 } from './layout.js';
 import { deriveView } from './modelLevels.js';
 import { demoModel } from '../../server/model.js';
@@ -210,4 +210,15 @@ test('tidyLayout lays tables out by extra links such as lineage', () => {
   const { after } = tidyLayout(model, { links: [{ from: 's.a', to: 's.b' }, { from: 's.b', to: 's.c' }], budgetMs: 100 });
   assert.equal(after.crossings, 0);
   assert.ok(after.length > 0);
+});
+
+test('straightenSnap lines up the nearest line on each axis', () => {
+  const pairs = [
+    { side: 'right', mine: { x: 0, y: 100 }, other: { x: 300, y: 112 } },
+    { side: 'left', mine: { x: 0, y: 140 }, other: { x: -300, y: 135 } },
+    { side: 'bottom', mine: { x: 50, y: 0 }, other: { x: 80, y: 400 } },
+  ];
+  assert.deepEqual(straightenSnap(pairs), { dx: 30, dy: -5 });
+  // Too far to snap: stays put.
+  assert.deepEqual(straightenSnap([{ side: 'right', mine: { x: 0, y: 0 }, other: { x: 300, y: 200 } }]), { dx: 0, dy: 0 });
 });

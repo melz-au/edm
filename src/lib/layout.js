@@ -624,3 +624,35 @@ export function tidyLayout(
   }
   return { positions, before, after: diagramStats(finalRects, links), tried };
 }
+
+/**
+ * Shift-drag in the right-angled view: how far to nudge a dragged table so its
+ * lines run straight. Each pair is one line's ends, the dragged table's
+ * (`mine`) and the other table's (`other`), as { x, y } points, with `side`
+ * the dragged table's handle side ('left' | 'right' | 'top' | 'bottom'). A line
+ * leaving from the left or right is straight when both ends share a y; from the
+ * top or bottom, when they share an x. The nearest alignment within
+ * `threshold` wins on each axis. Returns { dx, dy }.
+ */
+export function straightenSnap(pairs, threshold = 40) {
+  let dx = 0;
+  let dy = 0;
+  let bestX = threshold;
+  let bestY = threshold;
+  for (const { side, mine, other } of pairs) {
+    if (side === 'left' || side === 'right') {
+      const d = other.y - mine.y;
+      if (Math.abs(d) <= bestY) {
+        bestY = Math.abs(d);
+        dy = d;
+      }
+    } else if (side === 'top' || side === 'bottom') {
+      const d = other.x - mine.x;
+      if (Math.abs(d) <= bestX) {
+        bestX = Math.abs(d);
+        dx = d;
+      }
+    }
+  }
+  return { dx, dy };
+}
