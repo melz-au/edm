@@ -163,6 +163,9 @@ export default function TableDetails({
   starIssues = [],
   onStarChange,
   onStarFix,
+  packageTrace,
+  packageCount = 0,
+  onOpenPackage,
 }) {
   // Filter for the column list; starts empty for each table.
   const [colQuery, setColQuery] = useState('');
@@ -317,6 +320,44 @@ export default function TableDetails({
           onChange={onDerivationChange}
           onFocus={onFocusLineage}
         />
+      )}
+
+      {packageCount > 0 && (
+        <>
+          <h4>SSIS packages</h4>
+          {packageTrace?.length ? (
+            <ul className="pkg-trace small">
+              {packageTrace.map(({ package: pkg, uses }) => (
+                <li key={pkg.id}>
+                  <button
+                    className="link"
+                    title="Open the package source at the queries that use this table"
+                    onClick={() => onOpenPackage(pkg.id, uses)}
+                  >
+                    {pkg.name}
+                  </button>{' '}
+                  <span className="muted">{[...new Set(uses.map((u) => u.role))].join(', ')}</span>
+                  <ul className="pkg-trace__uses">
+                    {uses.map((u, i) => (
+                      <li key={i}>
+                        <span className={`tag pkg-role pkg-role--${u.role.replace(' ', '-')}`}>{u.role}</span>
+                        {/* Matched by name: the schema tells a staging copy from the table itself. */}
+                        {u.qualified && u.qualified.toLowerCase() !== u.name.toLowerCase() && <code>{u.qualified}</code>}{' '}
+                        <button className="link" onClick={() => onOpenPackage(pkg.id, [u])} title={u.qualified}>
+                          {u.where}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted small">
+              Not used by {packageCount === 1 ? 'the imported package' : `any of the ${packageCount} imported packages`}.
+            </p>
+          )}
+        </>
       )}
 
       {sampleSource && (

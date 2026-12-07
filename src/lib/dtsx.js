@@ -133,7 +133,9 @@ const stripComments = (sql) => sql.replace(/--[^\n]*/g, ' ').replace(/\/\*[\s\S]
 /** Tables after FROM / JOIN / INTO / UPDATE, with their aliases. */
 export function tableRefs(sql) {
   const out = [];
-  const re = new RegExp(String.raw`\b(?:FROM|JOIN|INTO|UPDATE)\s+(${QNAME})(?:\s+(?:AS\s+)?(${NAME}))?`, 'gi');
+  // A keyword after the table (FROM in "INTO #t FROM a") isn't its alias: leave it to start the next match.
+  const keyword = String.raw`(?!(?:${[...NOT_ALIAS].join('|')})\b)`;
+  const re = new RegExp(String.raw`\b(?:FROM|JOIN|INTO|UPDATE)\s+(${QNAME})(?:\s+(?:AS\s+)?${keyword}(${NAME}))?`, 'gi');
   for (const m of stripComments(sql).matchAll(re)) {
     const t = tableName(m[1]);
     if (!t || t.name.startsWith('#') || t.name.startsWith('@')) continue;
@@ -819,6 +821,94 @@ export function packageSqlScript(source, { now = new Date() } = {}) {
     out.push('');
   }
   return out.join('\n');
+}
+
+// --- tracing tables back to packages -------------------------------------------
+
+// Statements that change a table, and the table they change.
+const WRITE_RE = new RegExp(
+  String.raw`\b(?:INSERT\s+(?:INTO\s+)?|UPDATE\s+(?:TOP\s*\([^)]*\)\s*)?|MERGE\s+(?:INTO\s+)?|DELETE\s+(?:TOP\s*\([^)]*\)\s*)?(?:FROM\s+)?|TRUNCATE\s+TABLE\s+|SELECT\b[\s\S]*?\bINTO\s+)(${QNAME})`,
+  'gi',
+);
+const CREATE_RE = new RegExp(String.raw`\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(${QNAME})`, 'gi');
+const NOT_TABLES = new Set(["select", "set", "values", "output", "with", "from", "where", "into"]);
+
+/** The order uses are listed in: what makes a table first. */
+export const USE_ORDER = ['creates', 'writes', 'reads', 'looks up'];
+
+/**
+ * Every table an imported package's source touches, and how: `creates`,
+ * `writes`, `reads` or `looks up`. Returns a Map of lower-case table name ->
+ * [{ role, name, qualified, kind, where, connection, query }] where `query`
+ * is the index into source.queries.
+ */
+const usesCache = new WeakMap();
+export function packageTableUses(source) {
+  if (source && typeof source === 'object' && usesCache.has(source)) return usesCache.get(source);
+  const uses = new Map();
+  const add = (raw, role, q, query) => {
+    const t = typeof raw === 'string' ? tableName(raw) : raw;
+    if (!t?.name || /^[#@]/.test(t.name) || SQL_WORDS.has(t.name.toLowerCase())) return;
+    const key = t.name.toLowerCase();
+    if (!uses.has(key)) uses.set(key, []);
+    const list = uses.get(key);
+    if (list.some((u) => u.role === role && u.query === query)) return;
+    list.push({ role, name: t.name, qualified: t.qualified, kind: q.kind, where: q.where, connection: q.connection ?? null, query });
+  };
+  (source?.queries ?? []).forEach((q, i) => {
+    const sql = q.sql ? stripComments(q.sql) : '';
+    if (q.kind === 'Destination table') {
+      if (q.table) add(q.table, 'writes', q, i);
+      return;
+    }
+    const readRole = q.kind === 'Lookup query' ? 'looks up' : 'reads';
+    // A source table's generated "SELECT * FROM t" is the same read.
+    if (q.table) add(q.table, readRole, q, i);
+    if (!sql) return;
+    const changed = new Set();
+    for (const m of sql.matchAll(CREATE_RE)) {
+      const t = tableName(m[1]);
+      if (t) {
+        add(t, 'creates', q, i);
+        changed.add(t.name.toLowerCase());
+      }
+    }
+    for (const m of sql.matchAll(WRITE_RE)) {
+      const t = tableName(m[1]);
+      if (t && !changed.has(t.name.toLowerCase())) {
+        add(t, 'writes', q, i);
+        changed.add(t.name.toLowerCase());
+      }
+    }
+    for (const t of tableRefs(sql)) if (!changed.has(t.name.toLowerCase())) add(t, readRole, q, i);
+  });
+  for (const list of uses.values()) list.sort((a, b) => USE_ORDER.indexOf(a.role) - USE_ORDER.indexOf(b.role) || a.query - b.query);
+  if (source && typeof source === 'object') usesCache.set(source, uses);
+  return uses;
+}
+
+/**
+ * The imported packages that touch a table, matched by name (as typed in the
+ * package, or as the safe name it was proposed under). Returns
+ * [{ package, uses }] with the packages that create or write the table first.
+ */
+export function tracePackages(packages, table) {
+  const names = new Set([table?.name, table?.label].filter(Boolean).map((n) => n.toLowerCase()));
+  if (!names.size) return [];
+  const out = [];
+  for (const pkg of packages ?? []) {
+    if (!pkg?.source) continue;
+    const uses = [];
+    for (const [key, list] of packageTableUses(pkg.source)) {
+      if (names.has(key) || names.has(safeName(key).toLowerCase())) uses.push(...list);
+    }
+    if (uses.length) {
+      uses.sort((a, b) => USE_ORDER.indexOf(a.role) - USE_ORDER.indexOf(b.role) || a.query - b.query);
+      out.push({ package: pkg, uses });
+    }
+  }
+  const rank = (t) => Math.min(...t.uses.map((u) => USE_ORDER.indexOf(u.role)));
+  return out.sort((a, b) => rank(a) - rank(b));
 }
 
 // --- proposal ----------------------------------------------------------------

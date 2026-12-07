@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { applyDtsxProposal, connectionParts, createTables, packageSqlScript, dialectType, parseDtsx, proposeFromDtsx, safeName, selectColumns, sqlJoins, ssisType, tableName } from './dtsx.js';
+import { applyDtsxProposal, connectionParts, createTables, packageSqlScript, packageTableUses, tracePackages, dialectType, parseDtsx, proposeFromDtsx, safeName, selectColumns, sqlJoins, ssisType, tableName } from './dtsx.js';
 import { applyProposals, emptyProposal } from './proposals.js';
 
 const sample = fs.readFileSync(new URL('../../sample-data/ssis/LoadWorkOrders.dtsx', import.meta.url), 'utf8');
@@ -201,4 +201,52 @@ test('expression columns are derived, not put on the first table', () => {
   });
   const onlyFact = applyDtsxProposal(emptyProposal(), 'main.dw', review, { entities: new Set(), relationships: new Set() });
   assert.deepEqual(onlyFact.derivations, {}, 'derivations of tables left out are not added');
+});
+
+test('tracing tables back to the package: what creates, writes, reads and looks them up', () => {
+  const { source } = parseDtsx(sample);
+  const uses = packageTableUses(source);
+  const roles = (name) => uses.get(name).map((u) => u.role);
+  assert.deepEqual(roles('factworkorder'), ['writes']);
+  assert.deepEqual(roles('dimasset'), ['creates', 'looks up']);
+  assert.deepEqual(roles('dimdate'), ['looks up']);
+  assert.ok(roles('workorder').includes('reads'));
+  const fact = uses.get('factworkorder')[0];
+  assert.equal(source.queries[fact.query].kind, 'Destination table');
+  assert.match(fact.where, /data flow/);
+
+  const pkg = { id: 'p1', name: 'LoadWorkOrders', source };
+  const other = { id: 'p2', name: 'Other', source: { queries: [{ kind: 'Execute SQL', where: 'Execute SQL task "Audit"', sql: 'INSERT INTO audit_log (t) SELECT name FROM FactWorkOrder; UPDATE x SET a = 1' }] } };
+  // Matched by name, case-insensitively; packages that write it come first.
+  const trace = tracePackages([other, pkg, { id: 'p3', name: 'No source' }], { name: 'factworkorder' });
+  assert.deepEqual(trace.map((t) => t.package.id), ['p1', 'p2']);
+  assert.deepEqual(trace[1].uses.map((u) => u.role), ['reads']);
+  assert.deepEqual(tracePackages([other], { name: 'audit_log' })[0].uses.map((u) => u.role), ['writes']);
+  assert.deepEqual(tracePackages([other], { name: 'nothing' }), []);
+});
+
+test('package SQL: CREATE, INSERT, MERGE, SELECT INTO, DELETE and TRUNCATE are writes; temp tables are skipped', () => {
+  const source = {
+    queries: [
+      {
+        kind: 'Execute SQL',
+        where: 'Execute SQL task "T"',
+        sql: `CREATE TABLE dbo.stage (id int);
+              -- INSERT INTO commented_out
+              MERGE INTO [dbo].[Target] AS t USING dbo.stage s ON t.id = s.id WHEN MATCHED THEN UPDATE SET t.v = s.v;
+              SELECT * INTO #tmp FROM src.a JOIN src.b ON a.id = b.id;
+              DELETE FROM old_rows; TRUNCATE TABLE scratch;`,
+      },
+    ],
+  };
+  const uses = packageTableUses(source);
+  const role = (n) => uses.get(n)?.map((u) => u.role);
+  assert.deepEqual(role('stage'), ['creates']);
+  assert.deepEqual(role('target'), ['writes']);
+  assert.deepEqual(role('a'), ['reads']);
+  assert.deepEqual(role('b'), ['reads']);
+  assert.deepEqual(role('old_rows'), ['writes']);
+  assert.deepEqual(role('scratch'), ['writes']);
+  assert.equal(uses.has('#tmp'), false);
+  assert.equal(uses.has('commented_out'), false);
 });

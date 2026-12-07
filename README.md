@@ -275,6 +275,20 @@ reopening: the **SSIS source** links in the Data model panel open it again, and
 adding entities. A package encrypted as a whole (*Encrypt all with password/user
 key*) can't be read; the import says so.
 
+**Trace an entity back to its packages.** Select a table: the details panel's
+**SSIS packages** section lists every imported package that touches it, and how:
+**creates** (CREATE TABLE), **writes** (a data flow destination, or INSERT,
+UPDATE, MERGE, DELETE, TRUNCATE or SELECT … INTO), **reads** (a source or a
+FROM/JOIN) or **looks up** (a Lookup). Each use names the task or data-flow
+component. Packages that create or write the table come first. Click a package
+or a use to open the package source at those queries, highlighted, with the
+other queries hidden until **Show all**.
+
+Tables are matched by name, so a staging copy in another schema matches too. The
+trace shows the schema-qualified name wherever it differs, so you can tell them
+apart. The trace is worked out from the kept source, so packages imported before
+this feature work too.
+
 **Convert to Databricks SQL.** In the Package source view, switch from
 **Original (T-SQL)** to **Databricks SQL** to rebuild the package for Unity
 Catalog with built-in rules (nothing is sent anywhere, and nothing is run):

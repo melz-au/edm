@@ -932,3 +932,15 @@ input.invalid { border-color: #f04438 !important; background: #fffbfa; }
 .lineage-bar__steps li { padding: 2px 0; }
 .lineage-bar__steps code { font-size: 11.5px; }
 .dtsx-apply-error { margin-right: auto; max-width: 60%; }
+
+/* Tracing a table back to the SSIS packages that touch it. */
+.pkg-focus { background: var(--accent-soft); border: 1px solid #ffd2cc; border-radius: 6px; padding: 6px 10px; margin: 8px 0; }
+.pkg-query--focus { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.pkg-role { font-weight: 600; }
+.pkg-role--creates, .pkg-role--writes { background: #dcfce7; color: #166534; }
+.pkg-role--reads, .pkg-role--looks-up { background: var(--fk-bg); color: var(--fk); }
+.pkg-trace { list-style: none; padding: 0; margin: 4px 0 8px; }
+.pkg-trace > li { margin: 6px 0; }
+.pkg-trace__uses { list-style: none; padding: 0 0 0 10px; margin: 2px 0 0; }
+.pkg-trace__uses li { margin: 2px 0; }
+.pkg-trace__uses .tag { margin-left: 0; margin-right: 4px; }
