@@ -162,7 +162,14 @@ You can design new tables on top of a schema's ERD and save the result as a
    rows when they are shown; selecting either table highlights them with the
    rule, and clicking one opens the derived table's details. They aren't
    relationships (no cardinality, not counted or reconnectable); untick **Show
-   derived-column lineage** in the sidebar to hide them. Derivations are saved with the data model and follow
+   derived-column lineage** in the sidebar to hide them.
+   **Focus on one derived column** by clicking its **ƒx** badge on the
+   diagram, a lineage line, or **Focus lineage** in the details panel: the
+   diagram dims everything except that column's derivation chain, upstream
+   (its sources, and theirs when those are derived too) and downstream
+   (columns derived from it), highlights the columns in it and zooms to fit.
+   A bar at the bottom lists each step with its rule; **Show everything**,
+   Esc or a click on an empty part of the diagram ends the focus. Derivations are saved with the data model and follow
    renames. Importing an SSIS package fills them in: a destination column filled
    from an expression in a source query (`COALESCE(...) AS x`, `x = ...`) or from
    a Derived Column component is marked with that expression, traced back to

@@ -154,6 +154,7 @@ export default function TableDetails({
   sampleSource,
   derivations,
   onDerivationChange,
+  onFocusLineage,
   resolveTable,
   groups,
   onGroupChange,
@@ -314,6 +315,7 @@ export default function TableDetails({
           resolveTable={resolveTable}
           onSelect={onSelect}
           onChange={onDerivationChange}
+          onFocus={onFocusLineage}
         />
       )}
 

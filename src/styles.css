@@ -917,3 +917,17 @@ input.invalid { border-color: #f04438 !important; background: #fffbfa; }
 .lineage-edge.active .react-flow__edge-path { stroke-width: 2.25; }
 .lineage-edge.dimmed { opacity: 0.25; }
 .erd-marker--lineage { fill: #7a5af8; stroke: #7a5af8; }
+
+/* Focus on one derived column's lineage */
+.key.derived.clickable { cursor: pointer; }
+.key.derived.clickable:hover { outline: 1px solid #7a5af8; }
+.lineage-bar {
+  position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 6; width: min(640px, calc(100% - 140px));
+  background: var(--panel); border: 1px solid #c4b5fd; border-radius: 8px; padding: 8px 12px;
+  box-shadow: 0 4px 16px rgba(16, 24, 40, 0.12); font-size: 13px;
+}
+.lineage-bar__head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.lineage-bar__head .grow { flex: 1; }
+.lineage-bar__steps { list-style: none; margin: 6px 0 0; padding: 0; font-size: 12px; max-height: 150px; overflow-y: auto; }
+.lineage-bar__steps li { padding: 2px 0; }
+.lineage-bar__steps code { font-size: 11.5px; }
