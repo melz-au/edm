@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   CONCEPT_HEIGHT, CONCEPT_WIDTH, NODE_WIDTH, TABLE_HANDLE_BOTTOM, TABLE_HANDLE_IN, TABLE_HANDLE_OUT, TABLE_HANDLE_TOP,
-  buildGraph, connectedComponents, nodeHeight, shelfPack, sideHandles,
+  buildGraph, connectedComponents, lineageHandles, nodeHeight, shelfPack, sideHandles,
 } from './layout.js';
 import { deriveView } from './modelLevels.js';
 import { demoModel } from '../../server/model.js';
@@ -139,4 +139,14 @@ test('composite primary keys are numbered PK1, PK2 in key order', async () => {
   assert.deepEqual([...pkLabels(cols(['line_no', true, 2], ['order_id', true, 1]))], [['order_id', 'PK1'], ['line_no', 'PK2']]);
   assert.deepEqual([...pkLabels(cols(['a', true], ['b'], ['c', true]))], [['a', 'PK1'], ['c', 'PK2']], 'column order when the source gives none');
   assert.equal(pkLabels(cols(['x'])).size, 0);
+});
+
+test('lineage lines meet the column rows', () => {
+  const box = (x, y, cols) => ({ x, y, width: 220, height: 100, cols: new Set(cols) });
+  // Side by side: facing sides, on the rows.
+  assert.deepEqual(lineageHandles('cost', 'labour', box(0, 0, ['cost']), box(400, 0, ['labour'])), { sourceHandle: 'cost-out', targetHandle: 'labour-in' });
+  // Stacked: both rows' right-hand side.
+  assert.deepEqual(lineageHandles('cost', 'labour', box(0, 300, ['cost']), box(0, 0, ['labour'])), { sourceHandle: 'cost-out', targetHandle: 'labour-out' });
+  // A column not shown: join the tables.
+  assert.deepEqual(lineageHandles('cost', 'labour', box(0, 300, []), box(0, 0, ['labour'])), { sourceHandle: TABLE_HANDLE_TOP, targetHandle: TABLE_HANDLE_BOTTOM });
 });

@@ -157,7 +157,12 @@ You can design new tables on top of a schema's ERD and save the result as a
    table's details panel, with the rule and the columns it reads
    (`table.column, ...`). It shows an italic name and an **ƒx** badge on the
    diagram (the rule on hover); the details panel lists each rule with links to
-   its source tables. Derivations are saved with the data model and follow
+   its source tables. **Lineage lines**, dotted and purple with an arrow, run
+   from each source column to the column derived from it, meeting the column
+   rows when they are shown; selecting either table highlights them with the
+   rule, and clicking one opens the derived table's details. They aren't
+   relationships (no cardinality, not counted or reconnectable); untick **Show
+   derived-column lineage** in the sidebar to hide them. Derivations are saved with the data model and follow
    renames. Importing an SSIS package fills them in: a destination column filled
    from an expression in a source query (`COALESCE(...) AS x`, `x = ...`) or from
    a Derived Column component is marked with that expression, traced back to

@@ -911,3 +911,9 @@ input.invalid { border-color: #f04438 !important; background: #fffbfa; }
 }
 .derivation__actions { display: flex; justify-content: flex-end; gap: 6px; }
 .dtsx-review__rule { font-size: 11.5px; word-break: break-word; }
+
+/* Derived-column lineage lines */
+.lineage-edge .react-flow__edge-path { stroke: #7a5af8; stroke-width: 1.5; stroke-dasharray: 2 4; stroke-linecap: round; }
+.lineage-edge.active .react-flow__edge-path { stroke-width: 2.25; }
+.lineage-edge.dimmed { opacity: 0.25; }
+.erd-marker--lineage { fill: #7a5af8; stroke: #7a5af8; }
