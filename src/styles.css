@@ -944,3 +944,10 @@ input.invalid { border-color: #f04438 !important; background: #fffbfa; }
 .pkg-trace__uses { list-style: none; padding: 0 0 0 10px; margin: 2px 0 0; }
 .pkg-trace__uses li { margin: 2px 0; }
 .pkg-trace__uses .tag { margin-left: 0; margin-right: 4px; }
+
+/* Marquee: drag a box to zoom to it or group the tables in it. */
+.marquee-layer { position: absolute; inset: 0; z-index: 20; cursor: crosshair; touch-action: none; }
+.marquee-rect { position: absolute; border: 1.5px dashed var(--accent); background: rgba(255, 54, 33, 0.06); border-radius: 2px; pointer-events: none; }
+.marquee-hint { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 6px 12px; font-size: 13px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08); cursor: default; white-space: nowrap; }
+.marquee-menu { position: absolute; display: flex; gap: 6px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 6px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12); cursor: default; }
+.react-flow__controls-button.active { background: var(--accent-soft); color: var(--accent); }
