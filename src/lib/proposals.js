@@ -23,6 +23,8 @@
 //              into the model, with what they contain (see dtsx.js), for reference
 //     derivations: { [tableId]: { [column]: { rule, sources: [{ table, column }] } } }
 //              columns whose values are computed (e.g. COALESCE(a, b)) and what from
+//     glossary: { [tableId]: { entity, columns } }   business glossary entries
+//              (see glossary.js)
 //   }
 // `star` classifies tables for star schema modelling (see star.js).
 // `references.table` is a table id from the merged model (existing or
@@ -34,6 +36,7 @@
 //
 // Used by both the browser and the server, so no browser or Node APIs here.
 
+import { cleanGlossary, moveGlossary, setGlossaryAttribute } from './glossary.js';
 export const IDENT = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
 const TYPE = /^[A-Za-z][A-Za-z0-9_ ]*(\([0-9, ]+\))?(\[\])?$/;
 export const LIMITS = {
@@ -70,7 +73,7 @@ export function cardinalityText(fromEnd, toEnd) {
 
 export const emptyProposal = () => ({
   tables: [], positions: {}, relationships: [], cardinality: {}, star: {}, excluded: [], included: [], meta: {}, anchors: {},
-  groups: [], packages: [], derivations: {},
+  groups: [], packages: [], derivations: {}, glossary: {},
 });
 
 export const GROUP_COLORS = ['slate', 'blue', 'green', 'amber', 'rose', 'violet'];
@@ -263,7 +266,8 @@ export function validateProposal(content) {
       if (column.length <= 200 && clean) (derivations[tableId] ??= {})[column] = clean;
     }
   }
-  return { tables: out, positions, relationships, cardinality, star, excluded, included, meta, anchors, groups, packages, derivations };
+  const glossary = cleanGlossary(content.glossary);
+  return { tables: out, positions, relationships, cardinality, star, excluded, included, meta, anchors, groups, packages, derivations, glossary };
 }
 
 /** A derivation trimmed to the limits; null when it has no rule. */
@@ -642,7 +646,8 @@ export function removeEntity(proposal, scope, name, { keepReferences = false } =
   const groups = keepReferences ? proposal.groups : (proposal.groups ?? []).map((g) => ({ ...g, members: g.members.filter((m) => m !== id) }));
   const derivations = { ...(proposal.derivations ?? {}) };
   if (!keepReferences) delete derivations[id];
-  return { ...proposal, tables, positions, relationships, cardinality, star, meta, groups, derivations };
+  const glossary = keepReferences ? proposal.glossary : moveGlossary(proposal.glossary, id, null);
+  return { ...proposal, tables, positions, relationships, cardinality, star, meta, groups, derivations, glossary };
 }
 
 /** Adds or replaces (by its previous name) a proposed entity, renaming references to it. */
@@ -682,7 +687,8 @@ export function upsertEntity(proposal, scope, entity, previousName = null) {
   }
   const groups = (proposal.groups ?? []).map((g) => (renamed ? { ...g, members: g.members.map((m) => (m === oldId ? newId : m)) } : g));
   const derivations = renamed ? moveDerivations(proposal.derivations, oldId, newId) : proposal.derivations;
-  return { ...proposal, tables, positions, relationships, cardinality, star, meta, anchors, groups, derivations };
+  const glossary = renamed ? moveGlossary(proposal.glossary, oldId, newId) : proposal.glossary;
+  return { ...proposal, tables, positions, relationships, cardinality, star, meta, anchors, groups, derivations, glossary };
 }
 
 /**
@@ -772,6 +778,7 @@ export function retargetContent(content, fromScope, toScope) {
     excluded: (content.excluded ?? []).map(move),
     included: (content.included ?? []).map(move),
     meta: moveKeys(content.meta),
+    glossary: moveKeys(content.glossary),
     anchors: moveKeys(content.anchors),
     groups: (content.groups ?? []).map((g) => ({ ...g, members: (g.members ?? []).map(move) })),
     derivations: Object.fromEntries(
@@ -781,4 +788,28 @@ export function retargetContent(content, fromScope, toScope) {
       ]),
     ),
   };
+}
+
+/**
+ * Sets glossary fields for one attribute. A proposed entity's attribute
+ * definition is its column comment (also in its DDL), and a derived column's
+ * rule is its derivation's rule, so those are written there; the rest go to
+ * the glossary.
+ */
+export function setAttributeGlossary(proposal, scope, tableId, column, patch) {
+  let next = proposal;
+  const rest = { ...patch };
+  const proposed = proposal.tables.find((t) => proposedTableId(scope, t.name) === tableId);
+  if (proposed && 'definition' in rest && proposed.columns.some((c) => c.name === column)) {
+    const comment = str(rest.definition).slice(0, LIMITS.comment) || null;
+    next = { ...next, tables: next.tables.map((t) => (t === proposed ? { ...t, columns: t.columns.map((c) => (c.name === column ? { ...c, comment } : c)) } : t)) };
+    rest.definition = null;
+  }
+  const derivation = next.derivations?.[tableId]?.[column];
+  if (derivation && 'derivationRule' in rest) {
+    // A derivation needs a rule: clearing the field leaves the derivation as it is.
+    if (str(rest.derivationRule)) next = setDerivation(next, tableId, column, { ...derivation, rule: rest.derivationRule });
+    rest.derivationRule = null;
+  }
+  return { ...next, glossary: setGlossaryAttribute(next.glossary, tableId, column, rest) };
 }
