@@ -283,16 +283,19 @@ adding entities. A package encrypted as a whole (*Encrypt all with password/user
 key*) can't be read; the import says so.
 
 **Business glossary.** Select an entity and click **Glossary** at the top of the
-details panel. The entry has two parts:
+details panel. The dialog has two screens:
 
-- **The entity:** its business definition, authoritative source and notes. The
-  definition and notes are the entity's Description and Notes.
-- **Each attribute:** business definition, source system attribute, authoritative
-  source, attribute type, derivation type, derivation rule, lookup table, default
-  rule and notes.
+- **The entity:** a row each for its business definition, authoritative source and
+  notes, then all its attributes listed as links. The definition and notes are
+  the entity's Description and Notes. Each link shows the attribute's type and
+  the start of its definition, and you can filter the list.
+- **An attribute:** opens when you click its link. It has a row for each field:
+  business definition, source system attribute, authoritative source, attribute
+  type, derivation type, derivation rule, lookup table, default rule and notes.
+  Click **← entity name** to go back, or use **Previous** / **Next** to step through
+  the attributes. **Esc** goes back one screen at a time.
 
-Click an attribute to edit its entry; each field is saved when you leave it.
-Blank fields show what the model suggests, in italics:
+Each field is saved when you leave it. Blank fields show what the model suggests, in italics:
 
 | Field | Taken from |
 | --- | --- |
