@@ -951,3 +951,32 @@ input.invalid { border-color: #f04438 !important; background: #fffbfa; }
 .marquee-hint { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 6px 12px; font-size: 13px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08); cursor: default; white-space: nowrap; }
 .marquee-menu { position: absolute; display: flex; gap: 6px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 6px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12); cursor: default; }
 .react-flow__controls-button.active { background: var(--accent-soft); color: var(--accent); }
+
+/* Business glossary */
+.details__glossary { align-self: flex-start; margin-right: 6px; white-space: nowrap; }
+.gl-entity { border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; margin-bottom: 12px; background: var(--bg); }
+.gl-entity__fields { display: grid; grid-template-columns: 2fr 1fr 2fr; gap: 10px; }
+.gl-entity__fields .field, .gl-detail__fields .field { margin: 0; }
+.gl-toolbar { display: flex; align-items: center; gap: 10px; margin: 4px 0 8px; }
+.gl-toolbar input { width: 220px; }
+.gl-grid-wrap { overflow: auto; max-height: 42vh; border: 1px solid var(--border); border-radius: 6px; }
+.gl-grid { min-width: 1400px; }
+.gl-grid th { position: sticky; top: 0; background: var(--panel); z-index: 1; white-space: nowrap; }
+.gl-grid td { vertical-align: top; font-size: 12px; }
+.gl-grid td.gl-long { max-width: 260px; }
+.gl-grid tbody tr { cursor: pointer; }
+.gl-grid tbody tr:hover { background: var(--bg); }
+.gl-grid tbody tr.selected { background: var(--accent-soft); }
+.gl-grid .key { margin-left: 4px; }
+.gl-value--inferred, .gl-value--model { font-style: italic; color: var(--muted); }
+.gl-value code { white-space: pre-wrap; word-break: break-word; }
+.gl-detail { border: 1px solid var(--accent); border-radius: 6px; padding: 10px 12px; margin-top: 12px; }
+.gl-detail__head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.gl-detail__fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.gl-dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; }
+.gl-dl dt { color: var(--muted); font-size: 12px; }
+.gl-dl dd { margin: 0; }
+@media (max-width: 900px) {
+  .gl-entity__fields, .gl-detail__fields { grid-template-columns: 1fr; }
+}
+.gl-entity textarea, .gl-detail textarea { font: inherit; font-size: 13px; resize: vertical; }

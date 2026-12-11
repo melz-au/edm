@@ -26,6 +26,8 @@ import DtsxDialog from './components/DtsxDialog.jsx';
 import PackageSource from './components/PackageSource.jsx';
 import Modal from './components/Modal.jsx';
 import { applyDtsxProposal, tracePackages } from './lib/dtsx.js';
+import { renameGlossaryColumns, setGlossaryEntity } from './lib/glossary.js';
+import GlossaryDialog from './components/GlossaryDialog.jsx';
 import { lineageOf } from './lib/lineage.js';
 import { useEscape } from './lib/escape.js';
 import ReferenceData from './pages/ReferenceData.jsx';
@@ -54,6 +56,7 @@ import {
   tableScope,
   placeNodes,
   proposedTableId,
+  setAttributeGlossary,
   removeEntity,
   excludeTable,
   includeTable,
@@ -628,6 +631,7 @@ export default function App() {
     groups: proposal.groups ?? [],
     packages: proposal.packages ?? [],
     derivations: proposal.derivations ?? {},
+    glossary: proposal.glossary ?? {},
     relationships: proposal.relationships ?? [],
     cardinality: proposal.cardinality ?? {},
     star: proposal.star ?? {},
@@ -693,7 +697,7 @@ export default function App() {
     const id = proposedTableId(scope, name);
     const entity = next.tables.find((t) => t.name === name);
     const remaining = new Set(entity.columns.map((c) => c.name));
-    next = { ...next, star: renameStarColumns(next.star, id, renames, remaining), derivations: renameDerivedColumns(next.derivations, id, renames, remaining) };
+    next = { ...next, star: renameStarColumns(next.star, id, renames, remaining), derivations: renameDerivedColumns(next.derivations, id, renames, remaining), glossary: renameGlossaryColumns(next.glossary, id, renames, remaining) };
     const positions = currentPositions();
     if (previous !== name) {
       const oldId = proposedTableId(scope, previous);
@@ -2306,6 +2310,7 @@ export default function App() {
               onOpenPackage={(id, uses) =>
                 setDialog({ type: 'packageSource', id, focus: { name: selectedTable.label ?? selectedTable.name, queries: [...new Set(uses.map((u) => u.query))], uses } })
               }
+              onShowGlossary={(column) => setDialog({ type: 'glossary', id: selectedTable.id, column: column ?? null })}
               onShowDdl={selectedTable.proposed ? () => setDialog({ type: 'ddl', only: [selectedTable.id], title: `DDL for ${selectedTable.name}` }) : null}
               onCreateCodeSet={refdataAvailable ? (column) => setDialog({ type: 'codeSet', table: selectedTable, column }) : null}
               onMapCodes={refdataAvailable ? (column) => setDialog({ type: 'mapping', table: selectedTable, column }) : null}
@@ -2322,6 +2327,32 @@ export default function App() {
         </main>
       </div>
 
+      {dialog?.type === 'glossary' && tablesById.get(dialog.id) && (() => {
+        const t = tablesById.get(dialog.id);
+        const editable = Boolean(scope && !t.external);
+        return (
+          <GlossaryDialog
+            table={t}
+            label={t.label ?? t.name}
+            glossary={proposal.glossary ?? {}}
+            meta={metaOf(t)}
+            derivations={proposal.derivations?.[t.id] ?? {}}
+            relationships={view?.relationships ?? []}
+            labelOf={(id) => tablesById.get(id)?.label ?? tablesById.get(id)?.name ?? id}
+            initialColumn={dialog.column}
+            onEntityChange={
+              editable
+                ? (patch) => {
+                    if ('authoritativeSource' in patch) editProposal({ ...proposal, glossary: setGlossaryEntity(proposal.glossary, t.id, patch) });
+                    else setEntityMeta(t.id, patch);
+                  }
+                : null
+            }
+            onAttributeChange={editable ? (column, patch) => editProposal(setAttributeGlossary(proposal, scope, t.id, column, patch)) : null}
+            onClose={() => setDialog(null)}
+          />
+        );
+      })()}
       {dialog?.type === 'codeSet' && (
         <CodeSetDialog
           source={source}

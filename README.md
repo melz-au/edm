@@ -282,6 +282,38 @@ reopening: the **SSIS source** links in the Data model panel open it again, and
 adding entities. A package encrypted as a whole (*Encrypt all with password/user
 key*) can't be read; the import says so.
 
+**Business glossary.** Select an entity and click **Glossary** at the top of the
+details panel. The entry has two parts:
+
+- **The entity:** its business definition, authoritative source and notes. The
+  definition and notes are the entity's Description and Notes.
+- **Each attribute:** business definition, source system attribute, authoritative
+  source, attribute type, derivation type, derivation rule, lookup table, default
+  rule and notes.
+
+Click an attribute to edit its entry; each field is saved when you leave it.
+Blank fields show what the model suggests, in italics:
+
+| Field | Taken from |
+| --- | --- |
+| Business definition | The column comment |
+| Source system attribute | A derivation's source columns |
+| Authoritative source | The entity's authoritative source, or its schema |
+| Attribute type | Keys, data type and name: Identifier, Foreign key, Code, Descriptive, Measure, Date/time or Flag |
+| Derivation type | Derived, Lookup or Direct |
+| Derivation rule | The derivation's rule |
+| Lookup table | The table a foreign key points to |
+
+Some fields are stored elsewhere in the model, so each is kept in one place only:
+
+- A proposed entity's attribute definition is the column's DDL comment.
+- A derived column's rule is its derivation rule; edits in either place change
+  the same value.
+
+**Export CSV** writes the entry with one row per attribute. The glossary is saved
+with the data model, and the source isn't changed. Without a data model in use,
+the entry is read-only.
+
 **Trace an entity back to its packages.** Select a table: the details panel's
 **SSIS packages** section lists every imported package that touches it, and how:
 **creates** (CREATE TABLE), **writes** (a data flow destination, or INSERT,

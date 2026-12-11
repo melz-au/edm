@@ -159,6 +159,7 @@ export default function TableDetails({
   groups,
   onGroupChange,
   onShowDdl,
+  onShowGlossary,
   starAnnotation,
   starIssues = [],
   onStarChange,
@@ -230,6 +231,11 @@ export default function TableDetails({
             {table.id}
           </div>
         </div>
+        {onShowGlossary && (
+          <button className="btn small details__glossary" onClick={() => onShowGlossary()} title="Business glossary entry for this entity and its attributes">
+            Glossary
+          </button>
+        )}
         <button className="icon-btn" onClick={onClose} aria-label="Close details">×</button>
       </div>
       {table.comment && !onMetaChange && <p className="details__comment">{table.comment}</p>}

@@ -1,0 +1,102 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  cleanGlossary, glossaryCsv, glossaryEntry, inferAttributeType, moveGlossary, renameGlossaryColumns, setGlossaryAttribute, setGlossaryEntity,
+} from './glossary.js';
+import { emptyProposal, proposedTableId, removeEntity, retargetContent, setAttributeGlossary, upsertEntity, validateProposal } from './proposals.js';
+
+const col = (name, type, extra = {}) => ({ name, type, nullable: true, pk: false, fk: false, comment: null, ...extra });
+const orders = {
+  id: 'main.sales.orders',
+  name: 'orders',
+  columns: [
+    col('order_id', 'bigint', { pk: true }),
+    col('customer_id', 'bigint', { fk: true }),
+    col('status_code', 'string'),
+    col('total_amount', 'decimal(12,2)', { comment: 'Order total incl. tax' }),
+    col('ordered_at', 'timestamp'),
+    col('is_paid', 'boolean'),
+    col('net_amount', 'decimal(12,2)'),
+  ],
+};
+
+test('attribute types are inferred from keys, types and names', () => {
+  const types = Object.fromEntries(orders.columns.map((c) => [c.name, inferAttributeType(c)]));
+  assert.deepEqual(types, {
+    order_id: 'Identifier', customer_id: 'Foreign key', status_code: 'Code', total_amount: 'Measure',
+    ordered_at: 'Date/time', is_paid: 'Flag', net_amount: 'Measure',
+  });
+  assert.equal(inferAttributeType(col('name', 'string')), 'Descriptive');
+});
+
+test('a glossary entry: set values win, the rest is taken or inferred from the model', () => {
+  let glossary = setGlossaryAttribute({}, orders.id, 'status_code', { definition: 'Where the order is in fulfilment', lookupTable: 'ref.order_status', defaultRule: "'NEW'" });
+  glossary = setGlossaryEntity(glossary, orders.id, { authoritativeSource: 'SAP ECC' });
+  const entry = glossaryEntry({
+    table: orders,
+    glossary,
+    meta: { description: 'One row per customer order', notes: 'Cancelled orders stay' },
+    derivations: { net_amount: { rule: 'total_amount - tax', sources: [{ table: 'main.sales.orders', column: 'total_amount' }] } },
+    relationships: [{ from: { table: orders.id, columns: ['customer_id'] }, to: { table: 'main.sales.customers', columns: ['customer_id'] } }],
+    labelOf: (id) => id.split('.').pop(),
+  });
+  assert.deepEqual(entry.entity.definition, { value: 'One row per customer order', from: 'set' });
+  assert.deepEqual(entry.entity.authoritativeSource, { value: 'SAP ECC', from: 'set' });
+  const f = (c) => entry.attributes.find((a) => a.column.name === c).fields;
+  assert.deepEqual(f('status_code').definition, { value: 'Where the order is in fulfilment', from: 'set' });
+  assert.deepEqual(f('status_code').lookupTable, { value: 'ref.order_status', from: 'set' });
+  assert.deepEqual(f('status_code').defaultRule, { value: "'NEW'", from: 'set' });
+  assert.deepEqual(f('status_code').authoritativeSource, { value: 'SAP ECC', from: 'inferred' });
+  assert.deepEqual(f('total_amount').definition, { value: 'Order total incl. tax', from: 'model' });
+  assert.deepEqual(f('customer_id').lookupTable, { value: 'customers', from: 'inferred' });
+  assert.deepEqual(f('customer_id').derivationType, { value: 'Lookup', from: 'inferred' });
+  assert.deepEqual(f('net_amount').derivationType, { value: 'Derived', from: 'inferred' });
+  assert.deepEqual(f('net_amount').derivationRule, { value: 'total_amount - tax', from: 'set' });
+  assert.deepEqual(f('net_amount').sourceAttribute, { value: 'orders.total_amount', from: 'model' });
+  assert.deepEqual(f('order_id').derivationType, { value: 'Direct', from: 'inferred' });
+  assert.deepEqual(f('order_id').notes, { value: null, from: null });
+
+  const csv = glossaryCsv('Order', entry).split('\r\n');
+  assert.equal(csv.length, 1 + orders.columns.length);
+  assert.match(csv[0], /^Entity,Entity definition,Attribute,Data type,Business definition,Source system attribute,Authoritative source,Attribute type,Derivation type,Derivation rule,Lookup table,Default rule,Notes$/);
+  assert.match(csv.find((r) => r.includes('status_code')), /,status_code,string,Where the order is in fulfilment,,SAP ECC,Code,Direct,,ref\.order_status,'NEW',$/);
+});
+
+test('glossary edits: clearing removes, renames and removals follow, junk is trimmed away', () => {
+  let g = setGlossaryAttribute({}, 't.a', 'x', { notes: 'n', definition: 'd' });
+  g = setGlossaryAttribute(g, 't.a', 'x', { notes: '' });
+  assert.deepEqual(g, { 't.a': { columns: { x: { definition: 'd' } } } });
+  g = setGlossaryAttribute(g, 't.a', 'y', { notes: 'y notes' });
+  g = renameGlossaryColumns(g, 't.a', { x: 'x2' }, new Set(['x2']));
+  assert.deepEqual(g, { 't.a': { columns: { x2: { definition: 'd' } } } });
+  assert.deepEqual(moveGlossary(g, 't.a', 't.b'), { 't.b': g['t.a'] });
+  assert.deepEqual(setGlossaryAttribute(g, 't.a', 'x2', { definition: null }), {});
+  assert.deepEqual(cleanGlossary({ 't.a': { columns: { x: { definition: '  d  ', bogus: 'no', notes: 'z'.repeat(5000) } } }, bad: 7 }), {
+    't.a': { columns: { x: { definition: 'd', notes: 'z'.repeat(4000) } } },
+  });
+});
+
+test('in a data model: saved, kept through renames, removals and moves; proposed comments and derivation rules stay single-sourced', () => {
+  const scope = 'main.sales';
+  let p = upsertEntity(emptyProposal(), scope, { name: 'orders', comment: null, columns: [{ name: 'id', type: 'BIGINT', nullable: false, pk: true, comment: null }, { name: 'net', type: 'DECIMAL(12,2)', nullable: true, pk: false, comment: null }] });
+  const id = proposedTableId(scope, 'orders');
+  p = { ...p, derivations: { [id]: { net: { rule: 'gross - tax', sources: [] } } } };
+  p = setAttributeGlossary(p, scope, id, 'id', { definition: 'Order number', sourceAttribute: 'VBAK.VBELN' });
+  p = setAttributeGlossary(p, scope, id, 'net', { derivationRule: 'gross - tax - discount', derivationType: 'Derived' });
+  // The definition of a proposed column is its comment; the rule is the derivation's.
+  assert.equal(p.tables[0].columns[0].comment, 'Order number');
+  assert.equal(p.derivations[id].net.rule, 'gross - tax - discount');
+  assert.deepEqual(p.glossary[id].columns, { id: { sourceAttribute: 'VBAK.VBELN' }, net: { derivationType: 'Derived' } });
+  // Clearing a derived column's rule in the glossary leaves the derivation alone.
+  assert.equal(setAttributeGlossary(p, scope, id, 'net', { derivationRule: '' }).derivations[id].net.rule, 'gross - tax - discount');
+
+  const valid = validateProposal(JSON.parse(JSON.stringify(p)));
+  assert.deepEqual(valid.glossary, p.glossary);
+  assert.deepEqual(validateProposal({ ...emptyProposal(), glossary: undefined }).glossary, {});
+
+  const renamed = upsertEntity(p, scope, { ...p.tables[0], name: 'sales_orders' }, 'orders');
+  assert.ok(renamed.glossary[proposedTableId(scope, 'sales_orders')]);
+  assert.equal(renamed.glossary[id], undefined);
+  assert.deepEqual(removeEntity(p, scope, 'orders').glossary, {});
+  assert.ok(retargetContent(p, scope, 'main.gold').glossary['main.gold.orders']);
+});
