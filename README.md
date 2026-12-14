@@ -74,7 +74,7 @@ configuration.
 **+ New blank model** at the top of the sidebar starts a data model that isn't
 tied to any schema: an empty canvas for designing from scratch. Propose
 entities on it (right-click the canvas, **+ Propose entity**, **Import SSIS
-(.dtsx)** or **Import JSON**) and save it like any other model; it is listed
+(.dtsx)**, **Import SSAS model** or **Import JSON**) and save it like any other model; it is listed
 under *Blank models*. It uses Unity Catalog (Spark SQL) types and DDL. Choosing
 a schema in the pickers doesn't replace a blank canvas; use **Show … on the
 canvas** for that. Tables from a schema can't be added to a blank model.
@@ -277,7 +277,7 @@ diagram, which stay where they are. The canvas then zooms to the new entities.
 **Copy** copies one statement; **Download all as .sql** saves every statement in
 one file, each headed by a comment saying where it came from. The source is kept
 with the data model (up to 200 packages; saves send each source once, then refer to it), so it is there after saving and
-reopening: the **SSIS source** links in the Data model panel open it again, and
+reopening: the **Package and model source** links in the Data model panel open it again, and
 **Remove from model** drops it. **Keep the package source only** keeps it without
 adding entities. A package encrypted as a whole (*Encrypt all with password/user
 key*) can't be read; the import says so.
@@ -318,7 +318,7 @@ with the data model, and the source isn't changed. Without a data model in use,
 the entry is read-only.
 
 **Trace an entity back to its packages.** Select a table: the details panel's
-**SSIS packages** section lists every imported package that touches it, and how:
+**Packages and models** section lists every imported package (or SSAS model) that touches it, and how:
 **creates** (CREATE TABLE), **writes** (a data flow destination, or INSERT,
 UPDATE, MERGE, DELETE, TRUNCATE or SELECT … INTO), **reads** (a source or a
 FROM/JOIN) or **looks up** (a Lookup). Each use names the task or data-flow
@@ -363,6 +363,41 @@ Catalog with built-in rules (nothing is sent anywhere, and nothing is run):
   with the original T-SQL.
 
 Try it with `sample-data/ssis/LoadWorkOrders.dtsx`.
+
+### Import an SSAS model and translate it to SQL
+
+**Import SSAS model** in the **Data model** panel reads an SQL Server Analysis
+Services model and proposes its tables as entities. **Generate DDL** then writes
+the SQL (`CREATE TABLE`, primary and foreign keys) for Unity Catalog or
+Lakebase. The files are read in the browser; nothing is uploaded. It reads:
+
+- **Tabular** — a `.bim` file (compatibility level 1200 and later), or a TMSL
+  deployment script (`createOrReplace`/`create`) as `.json`, or wrapped in a
+  `.xmla`. Tables and columns with their data types (whole number → `BIGINT`,
+  fixed decimal → `DECIMAL(19,4)`, date → `TIMESTAMP`, …), key columns,
+  relationships (the many side gets the foreign key; inactive, one-to-one,
+  many-to-many and both-way filters are noted), **calculated columns** (proposed
+  as derived columns with their DAX as the rule and the columns it reads as
+  sources), partition queries and Power Query (M) sources.
+- **Multidimensional** — a whole database (`.asdatabase`, or an XMLA `Create`/
+  `Alter` script), or the project's files: the data source view (`.dsv`), with
+  its tables, named queries, named calculations (derived columns), primary keys
+  and relationships, plus dimensions (`.dim`, their key attributes) and cubes
+  (`.cube`, measure groups, measures, granularity keys to dimensions and
+  partition queries). Choose several files at once; they are read together in
+  any order. Tabular 1100/1103 `.bim` files are XML of this kind and read the
+  same way.
+
+A table with no declared key gets one from the one side of its relationships, or
+from a single id-like column. Measures (DAX or MDX) and calculated members are
+calculated when the model is queried, so they aren't columns: they are listed
+under **Model source** with the partition and named queries (which convert to
+Databricks SQL like a package's), to rewrite as views. The model source is kept
+with the data model like a package's, and its tables show up when you trace an
+entity back to its packages.
+
+Try it with `sample-data/ssas/SalesTabular.bim`, or with `SalesCube.dsv`,
+`Product.dim` and `Sales.cube` together.
 
 ### Star schemas
 

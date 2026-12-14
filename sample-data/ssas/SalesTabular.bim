@@ -1,0 +1,83 @@
+{
+  "name": "SalesTabular",
+  "compatibilityLevel": 1500,
+  "model": {
+    "culture": "en-US",
+    "description": "Sales analysis model",
+    "dataSources": [
+      {
+        "type": "structured",
+        "name": "SQL/sqldw;SalesDW",
+        "connectionDetails": { "protocol": "tds", "address": { "server": "sqldw", "database": "SalesDW" } }
+      },
+      {
+        "name": "SalesDW Legacy",
+        "connectionString": "Provider=SQLNCLI11;Data Source=sqldw;Initial Catalog=SalesDW;Integrated Security=SSPI"
+      }
+    ],
+    "tables": [
+      {
+        "name": "Customer",
+        "columns": [
+          { "name": "CustomerKey", "dataType": "int64", "sourceColumn": "CustomerKey", "isKey": true, "isNullable": false },
+          { "name": "Customer Name", "dataType": "string", "sourceColumn": "CustomerName" },
+          { "name": "Region", "dataType": "string", "sourceColumn": "Region" },
+          { "name": "Since", "dataType": "dateTime", "sourceColumn": "Since" }
+        ],
+        "partitions": [
+          { "name": "Customer", "source": { "type": "query", "query": "SELECT CustomerKey, CustomerName, Region, Since FROM dbo.DimCustomer", "dataSource": "SalesDW Legacy" } }
+        ]
+      },
+      {
+        "name": "Date",
+        "columns": [
+          { "name": "DateKey", "dataType": "int64", "sourceColumn": "DateKey" },
+          { "name": "Date", "dataType": "dateTime", "sourceColumn": "Date" },
+          { "name": "Year", "dataType": "int64", "sourceColumn": "Year" }
+        ],
+        "partitions": [
+          {
+            "name": "Date",
+            "source": {
+              "type": "m",
+              "expression": [
+                "let",
+                "    Source = #\"SQL/sqldw;SalesDW\",",
+                "    dbo_DimDate = Source{[Schema=\"dbo\",Item=\"DimDate\"]}[Data]",
+                "in",
+                "    dbo_DimDate"
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "name": "Sales",
+        "columns": [
+          { "name": "SalesKey", "dataType": "int64", "sourceColumn": "SalesKey", "isKey": true },
+          { "name": "CustomerKey", "dataType": "int64", "sourceColumn": "CustomerKey" },
+          { "name": "OrderDateKey", "dataType": "int64", "sourceColumn": "OrderDateKey" },
+          { "name": "ShipDateKey", "dataType": "int64", "sourceColumn": "ShipDateKey" },
+          { "name": "Quantity", "dataType": "int64", "sourceColumn": "Quantity" },
+          { "name": "Amount", "dataType": "decimal", "sourceColumn": "Amount" },
+          { "name": "Cost", "dataType": "double", "sourceColumn": "Cost" },
+          { "name": "Is Return", "dataType": "boolean", "sourceColumn": "IsReturn" },
+          { "name": "Margin", "type": "calculated", "dataType": "decimal", "expression": "[Amount] - Sales[Cost]" },
+          { "name": "Customer Region", "type": "calculated", "dataType": "string", "expression": ["RELATED ( 'Customer'[Region] )"] }
+        ],
+        "partitions": [
+          { "name": "Sales 2024", "source": { "type": "query", "query": "SELECT * FROM [dbo].[FactSales] WHERE OrderDateKey >= 20240101", "dataSource": "SalesDW Legacy" } }
+        ],
+        "measures": [
+          { "name": "Total Amount", "expression": "SUM ( Sales[Amount] )", "formatString": "#,0.00" },
+          { "name": "Margin %", "expression": "DIVIDE ( SUM ( Sales[Margin] ), [Total Amount] )" }
+        ]
+      }
+    ],
+    "relationships": [
+      { "name": "Sales_Customer", "fromTable": "Sales", "fromColumn": "CustomerKey", "toTable": "Customer", "toColumn": "CustomerKey" },
+      { "name": "Sales_OrderDate", "fromTable": "Sales", "fromColumn": "OrderDateKey", "toTable": "Date", "toColumn": "DateKey" },
+      { "name": "Sales_ShipDate", "fromTable": "Sales", "fromColumn": "ShipDateKey", "toTable": "Date", "toColumn": "DateKey", "isActive": false }
+    ]
+  }
+}

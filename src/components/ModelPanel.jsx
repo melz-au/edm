@@ -136,6 +136,7 @@ export default function ModelPanel({
   onAddEntity,
   onGenerateDdl,
   onImportDtsx,
+  onImportSsas,
   packages = [],
   onOpenPackage,
   onImport,
@@ -324,6 +325,7 @@ export default function ModelPanel({
       <div className="model-panel__links small">
         <button className="link" onClick={onGenerateDdl} disabled={!entityCount}>Generate DDL</button>
         <button className="link" onClick={onImportDtsx} title="Propose entities and relationships from an SSIS package">Import SSIS (.dtsx)</button>
+        <button className="link" onClick={onImportSsas} title="Propose entities, relationships and calculated columns from an Analysis Services model (.bim, .asdatabase, .xmla, .dsv, .cube, .dim)">Import SSAS model</button>
         <button className="link" onClick={exportJson}>Export JSON</button>
         <button className="link" onClick={() => importRef.current?.click()}>Import JSON</button>
         <input
@@ -352,7 +354,7 @@ export default function ModelPanel({
       )}
       {packages.length > 0 && (
         <div className="model-panel__packages small">
-          <span className="muted">SSIS source:</span>{' '}
+          <span className="muted">Package and model source:</span>{' '}
           {packages.map((p, i) => (
             <span key={p.id}>
               {i > 0 && ', '}

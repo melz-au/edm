@@ -1,0 +1,23 @@
+<Dimension xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="http://schemas.microsoft.com/analysisservices/2003/engine">
+  <ID>Dim Product</ID>
+  <Name>Product</Name>
+  <Source xsi:type="DataSourceViewBinding"><DataSourceViewID>Sales DW</DataSourceViewID></Source>
+  <Attributes>
+    <Attribute>
+      <ID>Product Key</ID>
+      <Name>Product Key</Name>
+      <Usage>Key</Usage>
+      <KeyColumns>
+        <KeyColumn>
+          <DataType>Integer</DataType>
+          <Source xsi:type="ColumnBinding"><TableID>dbo_DimProduct</TableID><ColumnID>ProductKey</ColumnID></Source>
+        </KeyColumn>
+      </KeyColumns>
+      <NameColumn>
+        <DataType>WChar</DataType>
+        <DataSize>100</DataSize>
+        <Source xsi:type="ColumnBinding"><TableID>dbo_DimProduct</TableID><ColumnID>ProductName</ColumnID></Source>
+      </NameColumn>
+    </Attribute>
+  </Attributes>
+</Dimension>

@@ -330,7 +330,7 @@ export default function TableDetails({
 
       {packageCount > 0 && (
         <>
-          <h4>SSIS packages</h4>
+          <h4>Packages and models</h4>
           {packageTrace?.length ? (
             <ul className="pkg-trace small">
               {packageTrace.map(({ package: pkg, uses }) => (

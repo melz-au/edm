@@ -807,7 +807,7 @@ export function packageSqlScript(source, { now = new Date() } = {}) {
     return `${q.kind}: ${q.where}\nConnection: ${at}`;
   };
   const out = [
-    comment(`SQL from SSIS package ${source.package?.name ?? ''}`.trim()),
+    comment(`SQL from ${source.package?.kind ?? 'SSIS package'} ${source.package?.name ?? ''}`.trim()),
     comment(`Extracted by ERD Explorer on ${now.toISOString().slice(0, 10)}, as stored in the package (values set at run time are noted).`),
     '',
   ];
