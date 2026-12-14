@@ -431,9 +431,17 @@ function readCube(cube, c, byId, dims) {
         }
       }
     }
+    // Partitions: in the cube, or in the project's <cube>.partitions file.
     for (const p of arr(mg.Partitions?.Partition)) {
+      const where = `${name} / ${mgName} / ${text(p.Name) || text(p.ID)}`;
+      if (c.queries.some((x) => x.where === where)) continue;
       const q = text(p.Source?.QueryDefinition);
-      if (q) c.queries.push({ kind: 'Partition query', where: `${name} / ${mgName} / ${text(p.Name)}`, connection: text(p.Source?.DataSourceID) || null, sql: q });
+      const tableId = text(p.Source?.TableID);
+      if (q) c.queries.push({ kind: 'Partition query', where, connection: text(p.Source?.DataSourceID) || null, sql: q });
+      else if (tableId) {
+        const e = byId.get(keyOf(tableId));
+        c.queries.push({ kind: 'Partition table', where, connection: null, table: e?.qualified ?? tableId });
+      }
     }
   }
   const calcs = arr(cube.MdxScripts?.MdxScript).map((s) => findAll(s, 'Text').map(text).join('\n')).filter(Boolean);
@@ -446,33 +454,70 @@ function readCube(cube, c, byId, dims) {
 
 /** Reads XML files together: every data source view first, then dimensions, then cubes, so files can come in any order. */
 function readMultidimensional(docs, c) {
+  const skipped = [];
   const byId = new Map();
   const dims = new Map();
   const models = [];
   const parts = docs.map(({ doc, file }) => {
+    // A Visual Studio project file (.dwproj) only lists the others.
+    if (doc.Project) {
+      skipped.push(file);
+      return { dsvs: [], dimensions: [], cubes: [] };
+    }
     const dsvs = findAll(doc, 'DataSourceView').filter((x) => x && typeof x === 'object');
     // Database dimensions; a cube's own dimensions only point at them.
     const dimensions = findAll(doc, 'Dimension', ['Cube', 'Cubes']).filter((d) => d.Attributes);
     const cubes = findAll(doc, 'Cube').filter((x) => x.MeasureGroups || x.Dimensions);
-    if (!dsvs.length && !dimensions.length && !cubes.length) {
-      throw new Error(`${file} doesn't look like an Analysis Services model: no data source view, dimension or cube was found in it.`);
-    }
-    for (const ds of findAll(doc, 'DataSource')) {
-      const cs = text(ds.ConnectionString);
-      if (cs || text(ds.Name)) c.connection({ name: text(ds.ID) || text(ds.Name), type: 'Analysis Services data source', ...connectionParts(cs) });
+    // Data sources: in a .ds file of a project, or inside a database.
+    const sources = findAll(doc, 'DataSource').filter((ds) => ds && typeof ds === 'object' && (ds.ConnectionString !== undefined || ds.ID));
+    for (const ds of sources) {
+      c.connection({ name: text(ds.ID) || text(ds.Name), type: 'Analysis Services data source', ...connectionParts(text(ds.ConnectionString)) });
     }
     const db = findAll(doc, 'Database')[0] ?? null;
-    models.push({ name: text(db?.Name) || text(dsvs[0]?.Name) || text(cubes[0]?.Name) || null, kind: 'SSAS Multidimensional', level: text(db?.CompatibilityLevel) || null, description: text(db?.Description) || null });
+    if (!dsvs.length && !dimensions.length && !cubes.length && !sources.length && !db) {
+      skipped.push(file);
+      return { dsvs, dimensions, cubes };
+    }
+    // The database (a .database file in a project) names the model.
+    models.push({ name: text(db?.Name) || text(dsvs[0]?.Name) || text(cubes[0]?.Name) || null, rank: db ? 0 : dsvs.length ? 1 : 2, kind: 'SSAS Multidimensional', level: text(db?.CompatibilityLevel) || null, description: text(db?.Description) || null });
     return { dsvs, dimensions, cubes };
   });
+  if (!parts.some((p) => p.dsvs.length || p.dimensions.length || p.cubes.length)) {
+    throw new Error(`${docs.length === 1 ? `${docs[0].file} doesn't` : "These files don't"} look like an Analysis Services model: no data source view, dimension or cube was found. For a multidimensional project, choose its folder, or its .dsv, .dim and .cube files.`);
+  }
+  if (skipped.length) c.notes.push(`Nothing to read in ${skipped.join(', ')}; skipped.`);
   for (const p of parts) for (const dsv of p.dsvs) readDsv(dsv, c, byId);
   for (const p of parts) for (const d of p.dimensions) readDimension(d, c, byId, dims);
   for (const p of parts) for (const cube of p.cubes) readCube(cube, c, byId, dims);
   if (!parts.some((p) => p.dsvs.length)) c.notes.push('There is no data source view, so column types come from the dimensions and cubes, and only their key, name and measure columns are known. Add the .dsv file to read every column.');
-  return models;
+  return models.sort((a, b) => a.rank - b.rank);
 }
 
 // --- entry point ----------------------------------------------------------------
+
+// The files of a model or project worth reading.
+export const SSAS_EXTENSIONS = ['.bim', '.asdatabase', '.xmla', '.json', '.xml', '.dsv', '.dim', '.cube', '.partitions', '.ds', '.database'];
+const extOf = (name) => (String(name).match(/\.[^./\\]+$/)?.[0] ?? '').toLowerCase();
+
+/**
+ * The files to read from a chosen project folder: [{ name, path }] where path is
+ * the path inside the folder. Keeps model files; leaves out the build output
+ * (bin/, obj/) when the project's own files are there, as it repeats them.
+ */
+export function projectFiles(files) {
+  const keep = files.filter((f) => SSAS_EXTENSIONS.includes(extOf(f.name)) && !['.json', '.xml'].includes(extOf(f.name)));
+  const built = (f) => /(^|[\\/])(bin|obj)[\\/]/i.test(f.path ?? '');
+  const hasSource = keep.some((f) => !built(f) && ['.dsv', '.dim', '.cube', '.bim'].includes(extOf(f.name)));
+  return hasSource ? keep.filter((f) => !built(f)) : keep;
+}
+
+/** A file's text: UTF-8, or UTF-16 when it starts with a UTF-16 byte order mark (Visual Studio can save either). */
+export function decodeText(bytes) {
+  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder('utf-16le').decode(b);
+  if (b[0] === 0xfe && b[1] === 0xff) return new TextDecoder('utf-16be').decode(b);
+  return new TextDecoder('utf-8').decode(b);
+}
 
 /**
  * Parses one or more Analysis Services files: [{ name, text }].
@@ -506,7 +551,7 @@ export function parseSsas(files) {
       if (tmsl) models.push(readTabular(JSON.parse(tmsl), f.name, c));
       else xml.push({ doc, file: f.name });
     } else {
-      throw new Error(`${f.name} isn't an Analysis Services file: expected a .bim (JSON) or XML (.asdatabase, .xmla, .dsv, .cube, .dim).`);
+      throw new Error(`${f.name} isn't an Analysis Services file: expected a .bim (JSON) or XML (.asdatabase, .xmla, .dsv, .cube, .dim, .partitions, .ds, .database).`);
     }
   }
   if (xml.length) models.push(...readMultidimensional(xml, c));
@@ -519,6 +564,7 @@ export function parseSsas(files) {
   }
   if (c.measures.length) c.notes.push(`${c.measures.length} measure${c.measures.length === 1 ? '' : 's'} and calculation${c.measures.length === 1 ? '' : 's'} aren't columns, so they aren't added; they're listed under Model source.`);
   const first = models.find((m) => m.name) ?? models[0];
+  if (!models.length) throw new Error('No Analysis Services model was found in these files.');
   const kinds = [...new Set(models.map((m) => m.kind))];
   return {
     package: first?.name ?? list[0].name.replace(/\.[^.]+$/, ''),

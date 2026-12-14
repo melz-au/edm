@@ -1,0 +1,18 @@
+<Cube xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="http://schemas.microsoft.com/analysisservices/2003/engine">
+  <ID>Sales</ID>
+  <MeasureGroups>
+    <MeasureGroup>
+      <ID>Fact Orders</ID>
+      <Partitions>
+        <Partition>
+          <ID>Fact Orders 2024</ID><Name>Fact Orders 2024</Name>
+          <Source xsi:type="QueryBinding"><DataSourceID>SalesDW</DataSourceID><QueryDefinition>SELECT * FROM dbo.Orders WHERE OrderDate &gt;= '2024-01-01'</QueryDefinition></Source>
+        </Partition>
+        <Partition>
+          <ID>Fact Orders Archive</ID><Name>Fact Orders Archive</Name>
+          <Source xsi:type="DsvTableBinding"><DataSourceViewID>Sales DW</DataSourceViewID><TableID>dbo_DimProduct</TableID></Source>
+        </Partition>
+      </Partitions>
+    </MeasureGroup>
+  </MeasureGroups>
+</Cube>

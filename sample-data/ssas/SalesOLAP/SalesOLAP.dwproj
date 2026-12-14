@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <ProductVersion>15.0</ProductVersion>
+  <Name>SalesOLAP.dwproj</Name>
+  <Database><Name>SalesOLAP.database</Name><FullPath>SalesOLAP.database</FullPath></Database>
+  <DataSources><ProjectItem><Name>SalesDW.ds</Name><FullPath>SalesDW.ds</FullPath></ProjectItem></DataSources>
+  <DataSourceViews><ProjectItem><Name>SalesDW.dsv</Name><FullPath>SalesDW.dsv</FullPath></ProjectItem></DataSourceViews>
+  <Dimensions><ProjectItem><Name>Product.dim</Name><FullPath>Product.dim</FullPath></ProjectItem></Dimensions>
+  <Cubes><ProjectItem><Name>Sales.cube</Name><FullPath>Sales.cube</FullPath><Dependencies><ProjectItem><Name>Sales.partitions</Name><FullPath>Sales.partitions</FullPath></ProjectItem></Dependencies></ProjectItem></Cubes>
+</Project>

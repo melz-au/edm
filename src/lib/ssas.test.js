@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { daxReferences, oledbType, parseSsas, tabularType, xsdType } from './ssas.js';
+import { daxReferences, decodeText, oledbType, parseSsas, projectFiles, tabularType, xsdType } from './ssas.js';
 import { applyDtsxProposal, dialectType, packageTableUses, proposeFromDtsx } from './dtsx.js';
 import { applyProposals, emptyProposal } from './proposals.js';
 import { generateDdl } from './ddl.js';
 
-const file = (name) => ({ name, text: fs.readFileSync(new URL(`../../sample-data/ssas/${name}`, import.meta.url), 'utf8') });
+const file = (name) => ({ name: name.split('/').pop(), text: fs.readFileSync(new URL(`../../sample-data/ssas/${name}`, import.meta.url), 'utf8') });
+const PROJECT = ['Sales.cube', 'Sales.partitions', 'Product.dim', 'SalesDW.dsv', 'SalesDW.ds', 'SalesOLAP.database', 'SalesOLAP.dwproj'].map((n) => `SalesOLAP/${n}`);
 const cols = (e) => e.columns.map((c) => `${c.name}:${c.type.base}${c.type.length ?? ''}${c.pk ? '*' : ''}`);
 const all = (list) => new Set(list.map((x) => x.key));
 
@@ -55,9 +56,13 @@ test('a TMSL script, alone or inside XMLA, reads like the .bim', () => {
   assert.equal(p.relationships.length, 3);
 });
 
-test('reads a multidimensional DSV, dimension and cube together, in any order', () => {
-  const p = parseSsas([file('Sales.cube'), file('Product.dim'), file('SalesCube.dsv')]);
+test('reads a multidimensional project: DSV, dimensions, cube, partitions, data source and database, in any order', () => {
+  const p = parseSsas(PROJECT.map(file));
   assert.equal(p.source.package.kind, 'SSAS Multidimensional');
+  assert.equal(p.package, 'Sales OLAP');
+  assert.equal(p.source.package.description, 'Order analysis cube');
+  assert.deepEqual(p.source.connections.map((c) => `${c.name}@${c.server}/${c.database}`), ['SalesDW@sqldw/SalesDW']);
+  assert.ok(p.notes.some((n) => /Nothing to read in SalesOLAP\.dwproj/.test(n)));
   assert.deepEqual(p.entities.map((e) => `${e.name}<${e.qualified}`), ['DimProduct<dbo.DimProduct', 'FactOrders<FactOrders']);
   assert.deepEqual(cols(p.entities[0]), ['ProductKey:int*', 'ProductName:string100', 'ListPrice:decimal', 'ProductGuid:uuid', 'DisplayName:string130']);
   assert.equal(p.entities[0].columns[0].nullable, false);
@@ -67,15 +72,18 @@ test('reads a multidimensional DSV, dimension and cube together, in any order', 
   assert.deepEqual(p.source.measures.map((m) => `${m.name}=${m.expression}`), [
     'Qty=Sum(FactOrders.Qty)', 'Sales Amount=Sum(FactOrders.Price)', '[Measures].[Avg Price]=[Measures].[Sales Amount] / [Measures].[Qty]',
   ]);
-  assert.deepEqual(p.source.queries.map((q) => q.kind), ['Source table', 'Named query', 'Partition query']);
+  // Partitions from the .partitions file: a query, and a DSV table binding.
+  assert.deepEqual(p.source.queries.map((q) => `${q.kind}:${q.connection ?? ''}:${q.table ?? ''}`), [
+    'Source table:SalesDW:dbo.DimProduct', 'Named query:SalesDW:', 'Partition query:SalesDW:', 'Partition table::dbo.DimProduct',
+  ]);
 
   // As one .asdatabase: the same model.
   const strip = (t) => t.replace(/<\?xml[^>]*>/, '');
   const db = `<Database xmlns="http://schemas.microsoft.com/analysisservices/2003/engine"><ID>Sales</ID><Name>Sales OLAP</Name>
     <DataSources><DataSource><ID>SalesDW</ID><Name>SalesDW</Name><ConnectionString>Provider=SQLNCLI11.1;Data Source=sqldw;Initial Catalog=SalesDW;Password=secret</ConnectionString></DataSource></DataSources>
-    <DataSourceViews>${strip(file('SalesCube.dsv').text)}</DataSourceViews>
-    <Dimensions>${strip(file('Product.dim').text)}</Dimensions>
-    <Cubes>${strip(file('Sales.cube').text)}</Cubes></Database>`;
+    <DataSourceViews>${strip(file('SalesOLAP/SalesDW.dsv').text)}</DataSourceViews>
+    <Dimensions>${strip(file('SalesOLAP/Product.dim').text)}</Dimensions>
+    <Cubes>${strip(file('SalesOLAP/Sales.cube').text)}</Cubes></Database>`;
   const whole = parseSsas([{ name: 'Sales.asdatabase', text: db }]);
   assert.equal(whole.package, 'Sales OLAP');
   assert.deepEqual(whole.entities.map(cols), p.entities.map(cols));
@@ -83,7 +91,7 @@ test('reads a multidimensional DSV, dimension and cube together, in any order', 
   assert.match(whole.source.connections[0].connectionString, /Password=••••/);
 
   // A cube on its own: its fact table from the measures and keys, with a note.
-  const cube = parseSsas([file('Sales.cube')]);
+  const cube = parseSsas([file('SalesOLAP/Sales.cube')]);
   assert.deepEqual(cols(cube.entities[0]), ['Qty:int', 'Price:double', 'ProductKey:int']);
   assert.ok(cube.notes.some((n) => /no data source view/.test(n)));
 });
@@ -110,5 +118,21 @@ test('errors say what is wrong', () => {
   assert.throws(() => parseSsas([]), /Choose an Analysis Services file/);
   assert.throws(() => parseSsas([{ name: 'x.bim', text: '{ "name": 1 }' }]), /isn't a Tabular model/);
   assert.throws(() => parseSsas([{ name: 'x.xml', text: '<Foo/>' }]), /doesn't look like an Analysis Services model/);
+  // A project's data source and database alone have no tables.
+  assert.throws(() => parseSsas([file('SalesOLAP/SalesDW.ds'), file('SalesOLAP/SalesOLAP.database')]), /These files don't look like.*choose its folder/);
   assert.throws(() => parseSsas([{ name: 'x.txt', text: 'hello' }]), /isn't an Analysis Services file/);
+});
+
+test('a project folder: model files only, without the build output', () => {
+  const f = (path) => ({ name: path.split('/').pop(), path });
+  const picked = projectFiles([
+    'SalesOLAP/SalesOLAP.dwproj', 'SalesOLAP/SalesDW.dsv', 'SalesOLAP/Sales.cube', 'SalesOLAP/Sales.partitions', 'SalesOLAP/SalesDW.ds',
+    'SalesOLAP/bin/SalesOLAP.asdatabase', 'SalesOLAP/obj/Development/Sales.cube', 'SalesOLAP/notes.xml', 'SalesOLAP/readme.txt',
+  ].map(f));
+  assert.deepEqual(picked.map((x) => x.path), ['SalesOLAP/SalesDW.dsv', 'SalesOLAP/Sales.cube', 'SalesOLAP/Sales.partitions', 'SalesOLAP/SalesDW.ds']);
+  // Only the build output: read that.
+  assert.deepEqual(projectFiles([f('Out/bin/SalesOLAP.asdatabase'), f('Out/bin/x.txt')]).map((x) => x.name), ['SalesOLAP.asdatabase']);
+  // Visual Studio may save UTF-16.
+  const utf16 = new Uint8Array([0xff, 0xfe, ...[...'<Cube/>'].flatMap((ch) => [ch.charCodeAt(0), 0])]);
+  assert.equal(decodeText(utf16), '<Cube/>');
 });

@@ -41,12 +41,6 @@ VISIBLE = 1;</Text></Command></Commands>
           </Attributes>
         </Dimension>
       </Dimensions>
-      <Partitions>
-        <Partition>
-          <ID>Fact Orders 2024</ID><Name>Fact Orders 2024</Name>
-          <Source xsi:type="QueryBinding"><DataSourceID>SalesDW</DataSourceID><QueryDefinition>SELECT * FROM dbo.Orders WHERE OrderDate &gt;= '2024-01-01'</QueryDefinition></Source>
-        </Partition>
-      </Partitions>
     </MeasureGroup>
   </MeasureGroups>
 </Cube>

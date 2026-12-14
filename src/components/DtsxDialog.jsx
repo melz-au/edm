@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import Modal from './Modal.jsx';
 import PackageSource from './PackageSource.jsx';
 import { parseDtsx, proposeFromDtsx } from '../lib/dtsx.js';
-import { parseSsas } from '../lib/ssas.js';
+import { decodeText, parseSsas, projectFiles } from '../lib/ssas.js';
 
 // What each kind of import reads.
 const KINDS = {
@@ -21,16 +21,17 @@ const KINDS = {
   },
   ssas: {
     title: 'Import SSAS model',
-    subtitle: 'Proposes entities, relationships and calculated columns from an Analysis Services model; Generate DDL then writes the SQL. Choose a Tabular .bim, or a multidimensional .asdatabase or .xmla, or the project\'s .dsv with its .dim and .cube files. Files are read in your browser; nothing is uploaded.',
+    subtitle: 'Proposes entities, relationships and calculated columns from an Analysis Services model; Generate DDL then writes the SQL. Choose a multidimensional project\'s folder (or its .dsv, .dim, .cube and .partitions files), a deployed .asdatabase or .xmla, or a Tabular .bim. Files are read in your browser; nothing is uploaded.',
     field: 'Model files',
     label: 'SSAS model files',
-    accept: '.bim,.asdatabase,.xmla,.dsv,.cube,.dim,.json,.xml',
+    accept: '.bim,.asdatabase,.xmla,.dsv,.cube,.dim,.partitions,.ds,.database,.json,.xml',
     multiple: true,
+    folder: true,
     noun: 'Model',
     sourceTab: 'Model source',
     keep: 'The model\'s queries and measures are kept with the data model too, to look at later',
     keepOnly: 'Keep the model source only',
-    parse: async (files) => parseSsas(await Promise.all(files.map(async (f) => ({ name: f.name, text: await f.text() })))),
+    parse: async (files) => parseSsas(await Promise.all(files.map(async (f) => ({ name: f.name, text: decodeText(await f.arrayBuffer()) })))),
   },
 };
 
@@ -55,13 +56,26 @@ export default function DtsxDialog({ kind = 'ssis', source: modelSource, scope, 
   const [entities, setEntities] = useState(new Set());
   const [rels, setRels] = useState(new Set());
 
-  const read = async (list) => {
-    const files = [...(list ?? [])];
+  const read = async (list, { folder = false } = {}) => {
+    let files = [...(list ?? [])];
+    // A project folder: its model files, without the build output.
+    if (folder) {
+      const picked = projectFiles(files.map((f) => ({ name: f.name, path: f.webkitRelativePath || f.name, file: f })));
+      if (files.length && !picked.length) {
+        setFile(null);
+        setReview(null);
+        setError('No Analysis Services files (.dsv, .dim, .cube, .partitions, .ds, .database, .bim) were found in that folder.');
+        return;
+      }
+      const top = files[0]?.webkitRelativePath?.split('/')[0];
+      files = picked.map((x) => x.file);
+      if (files.length) files.folderName = top;
+    }
     setError(null);
     setReview(null);
     setSource(null);
     // One name for what was read: the file, or "a.dsv + 2 more".
-    setFile(files.length ? { name: files.length === 1 ? files[0].name : `${files[0].name} + ${files.length - 1} more` } : null);
+    setFile(files.length ? { name: files.folderName ?? (files.length === 1 ? files[0].name : `${files[0].name} + ${files.length - 1} more`), count: files.length, folder: Boolean(files.folderName) } : null);
     if (!files.length) return;
     try {
       const parsed = await k.parse(files);
@@ -124,6 +138,14 @@ export default function DtsxDialog({ kind = 'ssis', source: modelSource, scope, 
         <span>{k.field}</span>
         <input type="file" accept={k.accept} multiple={k.multiple} onChange={(e) => read(e.target.files)} aria-label={k.label} />
       </label>
+      {k.folder && (
+        <label className="field">
+          <span>Or a project folder</span>
+          {/* webkitdirectory: every browser the app supports picks a folder this way. */}
+          <input type="file" webkitdirectory="" directory="" onChange={(e) => read(e.target.files, { folder: true })} aria-label="SSAS project folder" />
+        </label>
+      )}
+      {file?.folder && !error && <p className="muted small">Read {file.count} files from {file.name}.</p>}
       {error && <div className="error inline">{error}</div>}
       {file && review && source && (
         <div className="modal-tabs" role="tablist">

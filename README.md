@@ -379,13 +379,17 @@ Lakebase. The files are read in the browser; nothing is uploaded. It reads:
   many-to-many and both-way filters are noted), **calculated columns** (proposed
   as derived columns with their DAX as the rule and the columns it reads as
   sources), partition queries and Power Query (M) sources.
-- **Multidimensional** — a whole database (`.asdatabase`, or an XMLA `Create`/
-  `Alter` script), or the project's files: the data source view (`.dsv`), with
-  its tables, named queries, named calculations (derived columns), primary keys
-  and relationships, plus dimensions (`.dim`, their key attributes) and cubes
-  (`.cube`, measure groups, measures, granularity keys to dimensions and
-  partition queries). Choose several files at once; they are read together in
-  any order. Tabular 1100/1103 `.bim` files are XML of this kind and read the
+- **Multidimensional** — choose the Visual Studio project's folder under **Or a
+  project folder**, or pick its files, or a deployed database (`.asdatabase`, or
+  an XMLA `Create`/`Alter` script). From a project it reads the data source
+  view (`.dsv`: tables, named queries, named calculations as derived columns,
+  primary keys and relationships), dimensions (`.dim`: key attributes), cubes
+  (`.cube`: measure groups, measures and granularity keys to dimensions),
+  partitions (`.partitions`: partition queries and table bindings), data
+  sources (`.ds`: server and database) and the database (`.database`: the
+  model's name). Files are read together in any order; the `.dwproj` and other
+  files are skipped, and so is the build output in `bin`/`obj` when the
+  project's own files are there. UTF-8 and UTF-16 files both work. Tabular 1100/1103 `.bim` files are XML of this kind and read the
   same way.
 
 A table with no declared key gets one from the one side of its relationships, or
@@ -396,8 +400,8 @@ Databricks SQL like a package's), to rewrite as views. The model source is kept
 with the data model like a package's, and its tables show up when you trace an
 entity back to its packages.
 
-Try it with `sample-data/ssas/SalesTabular.bim`, or with `SalesCube.dsv`,
-`Product.dim` and `Sales.cube` together.
+Try it with the project folder `sample-data/ssas/SalesOLAP`, or with
+`sample-data/ssas/SalesTabular.bim`.
 
 ### Star schemas
 
