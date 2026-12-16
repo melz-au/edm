@@ -12,6 +12,9 @@
 // A proposed entity's attribute definition is its column comment (it goes into
 // the DDL too), and a derived column's rule is its derivation's rule.
 //
+// Long fields (definitions, notes) are Markdown, written in the glossary
+// page's block editor (see blocks.js).
+//
 // Anything left blank is inferred from the model where it can be (see
 // `glossaryEntry`), and shown as inferred.
 //

@@ -1,0 +1,694 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import BlockEditor from './BlockEditor.jsx';
+import { useEscape } from '../lib/escape.js';
+import { plainText } from '../lib/blocks.js';
+import { ATTRIBUTE_FIELDS, ATTRIBUTE_TYPES, DERIVATION_TYPES, glossaryCsv, glossaryEntry } from '../lib/glossary.js';
+
+// Notion's option colours: an option keeps its colour wherever it shows.
+const COLORS = ['gray', 'brown', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'red'];
+const colorOf = (v) => COLORS[[...String(v)].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) % COLORS.length];
+
+const ICON = {
+  definition: '≡',
+  sourceAttribute: '↗',
+  authoritativeSource: '◎',
+  attributeType: '◇',
+  derivationType: 'ƒ',
+  derivationRule: '</>',
+  lookupTable: '⌕',
+  defaultRule: '⊙',
+  notes: '✎',
+  dataType: '#',
+  count: '∑',
+  kind: '◆',
+};
+const FROM = { inferred: 'inferred from the model', model: 'from the model' };
+const FIELD = Object.fromEntries(ATTRIBUTE_FIELDS.map((f) => [f.key, f]));
+// The fields shown as properties (the long ones are the page body).
+const PROPERTY_KEYS = ['attributeType', 'derivationType', 'sourceAttribute', 'authoritativeSource', 'lookupTable', 'defaultRule', 'derivationRule'];
+// The attributes table's columns, after the attribute itself.
+const TABLE_KEYS = ['definition', 'attributeType', 'derivationType', 'sourceAttribute', 'authoritativeSource', 'lookupTable', 'defaultRule'];
+
+function Tag({ value }) {
+  return <span className={`gp-tag gp-tag--${colorOf(value)}`}>{value}</span>;
+}
+
+/** A value as it reads: set values plain (selects as coloured tags), others muted with where they came from. */
+function Shown({ field, kind, empty = 'Empty' }) {
+  if (!field?.value) return <span className="gp-empty">{empty}</span>;
+  const inferred = field.from && field.from !== 'set';
+  const text = kind === 'long' ? plainText(field.value) : field.value;
+  return (
+    <span className={inferred ? 'gp-inferred' : undefined} title={inferred ? `${FROM[field.from]} — set your own to replace it` : undefined}>
+      {kind === 'select' ? <Tag value={field.value} /> : kind === 'code' ? <code className="gp-code">{text}</code> : text}
+    </span>
+  );
+}
+
+/** Closes when a click lands outside `ref`. */
+function useOutside(ref, onOutside, active) {
+  const cb = useRef(onOutside);
+  cb.current = onOutside;
+  useEffect(() => {
+    if (!active) return undefined;
+    const down = (e) => ref.current && !ref.current.contains(e.target) && cb.current();
+    document.addEventListener('mousedown', down, true);
+    return () => document.removeEventListener('mousedown', down, true);
+  }, [active, ref]);
+}
+
+/** Notion's select: search the options, pick one, create one or clear. */
+function SelectMenu({ options, field, onPick, onClose, style }) {
+  const [q, setQ] = useState('');
+  const [i, setI] = useState(0);
+  const ref = useRef(null);
+  useOutside(ref, onClose, true);
+  const own = field?.from === 'set' ? field.value : null;
+  const suggestion = field?.value && field.from !== 'set' ? field.value : null;
+  const query = q.trim();
+  const shown = options.filter((o) => o.toLowerCase().includes(query.toLowerCase()));
+  const items = [
+    ...shown.map((o) => ({ value: o })),
+    ...(query && !options.some((o) => o.toLowerCase() === query.toLowerCase()) ? [{ value: query, create: true }] : []),
+  ];
+  const pick = (v) => {
+    onPick(v);
+    onClose();
+  };
+  return (
+    <div className="gp-pop gp-select" ref={ref} role="dialog" aria-label="Choose an option" style={style}>
+      <div className="gp-select__head">
+        {own && (
+          <span className="gp-select__current">
+            <Tag value={own} />
+            <button type="button" className="gp-x" aria-label={`Clear ${own}`} onClick={() => pick('')}>×</button>
+          </span>
+        )}
+        <input
+          autoFocus
+          value={q}
+          placeholder={own ? '' : 'Search for an option…'}
+          aria-label="Search for an option"
+          onChange={(e) => {
+            setQ(e.target.value);
+            setI(0);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault();
+              setI((x) => (x + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % Math.max(items.length, 1));
+            } else if (e.key === 'Enter') {
+              e.preventDefault();
+              if (items[i]) pick(items[i].value);
+            } else if (e.key === 'Escape') {
+              e.preventDefault();
+              onClose();
+            } else if (e.key === 'Backspace' && !q && own) pick('');
+          }}
+        />
+      </div>
+      <div className="gp-select__list" role="listbox">
+        <div className="gp-select__title">{query ? 'Select an option or create one' : 'Select an option'}</div>
+        {suggestion && !query && (
+          <div className="gp-select__suggest small">Suggested: <span className="gp-inferred">{suggestion}</span> ({FROM[field.from]})</div>
+        )}
+        {items.map((it, k) => (
+          <button
+            key={`${it.create ? '+' : ''}${it.value}`}
+            type="button"
+            role="option"
+            aria-selected={k === i}
+            className={k === i ? 'active' : ''}
+            onMouseEnter={() => setI(k)}
+            onClick={() => pick(it.value)}
+          >
+            {it.create && <span className="muted">Create</span>}
+            <Tag value={it.value} />
+            {it.value === own && <span className="gp-check">✓</span>}
+          </button>
+        ))}
+        {!items.length && <div className="muted small gp-select__none">No options</div>}
+      </div>
+    </div>
+  );
+}
+
+/** Grows a textarea with its text. */
+function useGrow(ref, value) {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = '0px';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [ref, value]);
+}
+
+/** A text editor that opens over the value, Notion-style: Enter saves, Shift+Enter a new line (long text), Esc cancels. */
+function TextMenu({ field, kind, label, onSave, onClose, style }) {
+  const own = field?.from === 'set' ? field.value ?? '' : '';
+  const [draft, setDraft] = useState(own);
+  const ref = useRef(null);
+  const box = useRef(null);
+  const done = useRef(false);
+  useGrow(ref, draft);
+  const save = () => {
+    if (done.current) return;
+    done.current = true;
+    if (draft.trim() !== own.trim()) onSave(draft);
+    onClose();
+  };
+  useOutside(box, save, true);
+  useEffect(() => {
+    const el = ref.current;
+    el?.focus({ preventScroll: true });
+    el?.setSelectionRange(el.value.length, el.value.length);
+  }, []);
+  return (
+    <div className={`gp-pop gp-text${kind === 'code' ? ' gp-text--code' : ''}`} ref={box} style={style}>
+      <textarea
+        ref={ref}
+        rows={1}
+        value={draft}
+        aria-label={label}
+        placeholder={field?.value && field.from !== 'set' ? `${field.value}  (${FROM[field.from]})` : 'Empty'}
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => {
+          const multi = kind === 'code' || kind === 'long';
+          if (e.key === 'Enter' && (!multi ? true : !e.shiftKey && kind !== 'code') && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            save();
+          } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+            e.preventDefault();
+            save();
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            done.current = true;
+            onClose();
+          } else if (e.key === 'Tab') {
+            e.preventDefault();
+            save();
+          }
+        }}
+      />
+      {kind === 'code' && <div className="gp-text__hint small">⌘/Ctrl+Enter to save · Esc to cancel</div>}
+    </div>
+  );
+}
+
+/** A value you click to edit in place, as in a Notion property or table cell. */
+function Editable({ field, kind = 'text', options, label, onSave, readOnly, empty, className = '' }) {
+  const [open, setOpen] = useState(null); // where the editor opens: fixed to the value, so tables that scroll don't clip it
+  const btn = useRef(null);
+  const show = () => {
+    const r = btn.current.getBoundingClientRect();
+    const tall = kind === 'select' ? 340 : 160;
+    const below = window.innerHeight - r.top > tall;
+    const width = Math.max(r.width, kind === 'select' ? 300 : 320);
+    const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
+    setOpen(below ? { position: 'fixed', top: r.top, left, width } : { position: 'fixed', bottom: window.innerHeight - r.bottom, top: 'auto', left, width });
+  };
+  // A scrolled page moves the value away from its editor: close it (text is saved).
+  useEffect(() => {
+    if (!open) return undefined;
+    const onScroll = (e) => {
+      if (e.target instanceof Element && e.target.closest('.gp-pop')) return;
+      setOpen(null);
+    };
+    window.addEventListener('scroll', onScroll, true);
+    return () => window.removeEventListener('scroll', onScroll, true);
+  }, [open]);
+  if (readOnly || !onSave) {
+    return (
+      <div className={`gp-value gp-value--readonly ${className}`}>
+        <Shown field={field} kind={kind} empty={empty} />
+      </div>
+    );
+  }
+  return (
+    <div className={`gp-value ${className}${open ? ' gp-value--open' : ''}`}>
+      <button type="button" ref={btn} className="gp-value__btn" aria-label={`Edit ${label}`} onClick={show}>
+        <Shown field={field} kind={kind} empty={empty} />
+      </button>
+      {open &&
+        (kind === 'select' ? (
+          <SelectMenu options={options ?? []} field={field} onPick={onSave} onClose={() => setOpen(null)} style={open} />
+        ) : (
+          <TextMenu field={field} kind={kind} label={label} onSave={onSave} onClose={() => setOpen(null)} style={open} />
+        ))}
+    </div>
+  );
+}
+
+/** A property row: icon and name, then the value. */
+function Property({ icon, label, hint, children }) {
+  return (
+    <div className="gp-prop">
+      <div className="gp-prop__name" title={hint ?? undefined}>
+        <span className="gp-prop__icon" aria-hidden="true">{icon}</span>
+        {label}
+      </div>
+      <div className="gp-prop__value">{children}</div>
+    </div>
+  );
+}
+
+const kindOf = (key) => (key === 'attributeType' || key === 'derivationType' || key === 'lookupTable' ? 'select' : key === 'derivationRule' ? 'code' : FIELD[key]?.long ? 'long' : 'text');
+
+/** A page body section edited as blocks (the business definition, the notes). */
+function Body({ title, field, readOnly, onSave, hint }) {
+  const inferred = field?.value && field.from !== 'set' ? field.value : null;
+  return (
+    <section className="gp-body">
+      <h3 className="gp-body__title">{title}</h3>
+      <BlockEditor
+        key={readOnly ? 'ro' : 'rw'}
+        value={field?.from === 'set' ? field.value : ''}
+        label={title}
+        readOnly={readOnly}
+        onChange={onSave}
+        emptyHint={
+          inferred ? (
+            <span>
+              <span className="gp-inferred">{plainText(inferred)}</span>
+              <span className="gp-from"> · {FROM[field.from]}{readOnly ? '' : ' — click to write your own'}</span>
+            </span>
+          ) : readOnly ? (
+            <span className="gp-empty">Nothing written yet.</span>
+          ) : (
+            <span className="gp-empty">Click to write, or type '/' for headings, lists, to-dos and code…</span>
+          )
+        }
+      />
+      {hint && <div className="gp-hint small">{hint}</div>}
+    </section>
+  );
+}
+
+/** The side peek with one attribute's page. */
+function AttributePeek({ entityLabel, entityName, attribute, index, count, readOnly, derived, proposed, options, onClose, onStep, onSave }) {
+  useEscape(onClose);
+  const c = attribute.column;
+  const f = attribute.fields;
+  const ref = useRef(null);
+  useEffect(() => ref.current?.focus(), [c.name]);
+  return (
+    <aside className="gp-peek" aria-label={`Attribute ${c.label ?? c.name}`} ref={ref} tabIndex={-1}>
+      <div className="gp-peek__bar">
+        <button type="button" className="gp-icon-btn" onClick={onClose} title="Close (Esc)" aria-label="Close">⇥</button>
+        <button type="button" className="gp-icon-btn" disabled={index === 0} onClick={() => onStep(-1)} aria-label="Previous attribute" title="Previous attribute">↑</button>
+        <button type="button" className="gp-icon-btn" disabled={index === count - 1} onClick={() => onStep(1)} aria-label="Next attribute" title="Next attribute">↓</button>
+        <span className="gp-crumbs small">
+          {entityLabel} <span className="muted">/</span> {c.label ?? c.name}
+        </span>
+        <span className="grow" />
+        <span className="muted small">{index + 1} of {count}</span>
+      </div>
+      <div className="gp-peek__page">
+        <div className="gp-page__icon" aria-hidden="true">{c.pk ? '🔑' : c.fk ? '🔗' : '▤'}</div>
+        <h2 className="gp-title gp-title--peek">{c.label ?? c.name}</h2>
+        {c.label && c.label !== c.name && <div className="muted small gp-subtitle">Column <code>{c.name}</code> of {entityName}</div>}
+        <div className="gp-props">
+          <Property icon={ICON.dataType} label="Data type">
+            <div className="gp-value gp-value--readonly">
+              <code className="gp-code gp-code--type">{c.displayType ?? c.type}</code>
+              {c.pk && <span className="key pk">PK</span>}
+              {c.fk && <span className="key fk">FK</span>}
+              {c.nullable === false && <span className="muted small"> required</span>}
+            </div>
+          </Property>
+          {PROPERTY_KEYS.map((k) => (
+            <Property
+              key={k}
+              icon={ICON[k]}
+              label={FIELD[k].label}
+              hint={k === 'derivationRule' && derived ? 'The column’s derivation rule (also under Derived columns on the diagram).' : null}
+            >
+              <Editable
+                field={f[k]}
+                kind={kindOf(k)}
+                options={options[k]}
+                label={FIELD[k].label}
+                readOnly={readOnly}
+                onSave={(v) => onSave(c.name, { [k]: v })}
+              />
+            </Property>
+          ))}
+        </div>
+        <Body
+          title="Business definition"
+          field={f.definition}
+          readOnly={readOnly}
+          onSave={(v) => onSave(c.name, { definition: v })}
+          hint={proposed ? 'Also the column’s comment in its DDL.' : null}
+        />
+        <Body title="Notes" field={f.notes} readOnly={readOnly} onSave={(v) => onSave(c.name, { notes: v })} />
+      </div>
+    </aside>
+  );
+}
+
+/** Percent of attributes with a business definition (set or from the model). */
+const coverage = (entry) => {
+  const n = entry.attributes.length;
+  const d = entry.attributes.filter((a) => a.fields.definition.value).length;
+  return { n, d, pct: n ? Math.round((d / n) * 100) : 0 };
+};
+
+function Progress({ entry }) {
+  const { n, d, pct } = coverage(entry);
+  return (
+    <span className="gp-progress" title={`${d} of ${n} attributes have a business definition`}>
+      <span className="gp-progress__bar"><span style={{ width: `${pct}%` }} /></span>
+      <span className="gp-progress__pct">{pct}%</span>
+    </span>
+  );
+}
+
+const download = (name, text) => {
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: name });
+  a.click();
+  URL.revokeObjectURL(url);
+};
+
+/**
+ * The business glossary as its own screen, edited like Notion: a sidebar of
+ * entities, an overview, and a page per entity with its properties, its
+ * definition and notes as blocks, and its attributes as a table you edit in
+ * place. An attribute opens in a side peek with its own page.
+ *
+ *   tables        the tables on the diagram (as shown: labels in logical mode)
+ *   at            { id, column } — the entity and attribute open (null: overview)
+ *   editableOf    table -> null when editable, else why it is read-only
+ */
+export default function GlossaryPage({
+  tables,
+  glossary,
+  metaOf,
+  derivationsOf,
+  relationships,
+  labelOf,
+  editableOf,
+  at,
+  onNavigate,
+  onEntityChange,
+  onAttributeChange,
+  onShowOnDiagram,
+}) {
+  const [query, setQuery] = useState('');
+  const [attrQuery, setAttrQuery] = useState('');
+  const [missingOnly, setMissingOnly] = useState(false);
+  const entries = useMemo(() => {
+    const m = new Map();
+    for (const t of tables) m.set(t.id, glossaryEntry({ table: t, glossary, meta: metaOf(t), derivations: derivationsOf(t.id), relationships, labelOf }));
+    return m;
+  }, [tables, glossary, metaOf, derivationsOf, relationships, labelOf]);
+  const sorted = useMemo(() => [...tables].sort((a, b) => (a.label ?? a.name).localeCompare(b.label ?? b.name)), [tables]);
+  const q = query.trim().toLowerCase();
+  const listed = sorted.filter((t) => !q || (t.label ?? t.name).toLowerCase().includes(q) || t.name.toLowerCase().includes(q));
+  const table = at?.id ? tables.find((t) => t.id === at.id) : null;
+  const entry = table ? entries.get(table.id) : null;
+  const options = useMemo(
+    () => ({ attributeType: ATTRIBUTE_TYPES, derivationType: DERIVATION_TYPES, lookupTable: sorted.map((t) => t.label ?? t.name) }),
+    [sorted],
+  );
+  const mainRef = useRef(null);
+  useEffect(() => {
+    mainRef.current?.scrollTo?.({ top: 0 });
+    setAttrQuery('');
+  }, [table?.id]);
+
+  const sidebar = (
+    <aside className="gp-side">
+      <div className="gp-side__head">Glossary</div>
+      <button type="button" className={`gp-side__item${!table ? ' active' : ''}`} onClick={() => onNavigate({ id: null, column: null })}>
+        <span className="gp-side__icon">◫</span> Overview
+      </button>
+      <input
+        type="search"
+        className="gp-side__search"
+        placeholder="Search entities…"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        aria-label="Search entities"
+      />
+      <div className="gp-side__label">Entities · {tables.length}</div>
+      <nav className="gp-side__list" aria-label="Entities">
+        {listed.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            className={`gp-side__item${table?.id === t.id ? ' active' : ''}`}
+            onClick={() => onNavigate({ id: t.id, column: null })}
+            title={t.id}
+          >
+            <span className="gp-side__icon">{t.proposed ? '✦' : '▦'}</span>
+            <span className="gp-side__name">{t.label ?? t.name}</span>
+            <Progress entry={entries.get(t.id)} />
+          </button>
+        ))}
+        {!listed.length && <div className="muted small gp-side__none">No entities match.</div>}
+      </nav>
+    </aside>
+  );
+
+  if (!tables.length) {
+    return (
+      <div className="gp">
+        {sidebar}
+        <main className="gp-main">
+          <div className="gp-page">
+            <h1 className="gp-title">Glossary</h1>
+            <p className="muted">There are no entities on the diagram yet. Choose a schema, open a data model or propose entities, and their glossary shows here.</p>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  if (!table) {
+    const all = [...entries.values()];
+    const attrs = all.reduce((s, e) => s + e.attributes.length, 0);
+    const defined = all.reduce((s, e) => s + coverage(e).d, 0);
+    return (
+      <div className="gp">
+        {sidebar}
+        <main className="gp-main" ref={mainRef}>
+          <div className="gp-page gp-page--wide">
+            <div className="gp-page__icon" aria-hidden="true">📖</div>
+            <h1 className="gp-title">Glossary</h1>
+            <p className="gp-lead">
+              What every entity and attribute means, where it comes from and how it is filled. {tables.length} entities, {attrs} attributes,{' '}
+              {defined} with a business definition. Click an entity to open its page.
+            </p>
+            <div className="gp-db">
+              <table className="gp-table">
+                <thead>
+                  <tr>
+                    <th>Entity</th>
+                    <th>Business definition</th>
+                    <th>Authoritative source</th>
+                    <th className="gp-num">Attributes</th>
+                    <th>Defined</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sorted.map((t) => {
+                    const e = entries.get(t.id);
+                    return (
+                      <tr key={t.id} className="gp-row--link" onClick={() => onNavigate({ id: t.id, column: null })}>
+                        <td className="gp-cell--title">
+                          <button type="button" className="gp-rowlink" onClick={(ev) => { ev.stopPropagation(); onNavigate({ id: t.id, column: null }); }}>
+                            {t.proposed ? '✦ ' : ''}{t.label ?? t.name}
+                          </button>
+                        </td>
+                        <td className="gp-cell--clip"><Shown field={e.entity.definition} kind="long" empty="—" /></td>
+                        <td className="gp-cell--clip"><Shown field={e.entity.authoritativeSource} empty="—" /></td>
+                        <td className="gp-num">{e.attributes.length}</td>
+                        <td><Progress entry={e} /></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  const label = table.label ?? table.name;
+  const readOnlyWhy = editableOf(table);
+  const readOnly = Boolean(readOnlyWhy);
+  const { n, d } = coverage(entry);
+  const aq = attrQuery.trim().toLowerCase();
+  const rows = entry.attributes.filter(
+    (a) =>
+      (!missingOnly || !a.fields.definition.value) &&
+      (!aq || a.column.name.toLowerCase().includes(aq) || (a.column.label ?? '').toLowerCase().includes(aq) || (a.fields.definition.value ?? '').toLowerCase().includes(aq)),
+  );
+  const peekIndex = at.column ? entry.attributes.findIndex((a) => a.column.name === at.column) : -1;
+  const peek = peekIndex >= 0 ? entry.attributes[peekIndex] : null;
+  const derivations = derivationsOf(table.id) ?? {};
+  const saveAttr = (column, patch) => onAttributeChange(table.id, column, patch);
+
+  return (
+    <div className={`gp${peek ? ' gp--peek' : ''}`}>
+      {sidebar}
+      <main className="gp-main" ref={mainRef}>
+        <div className="gp-topbar">
+          <span className="gp-crumbs">
+            <button type="button" className="gp-crumb" onClick={() => onNavigate({ id: null, column: null })}>Glossary</button>
+            <span className="muted">/</span>
+            <span className="gp-crumb gp-crumb--here">{label}</span>
+          </span>
+          <span className="grow" />
+          {readOnly && <span className="gp-badge" title={readOnlyWhy}>🔒 Read-only</span>}
+          <button type="button" className="gp-ghost" onClick={() => onShowOnDiagram(table.id)}>Show on diagram</button>
+          <button type="button" className="gp-ghost" onClick={() => download(`${table.name}_glossary.csv`, glossaryCsv(label, entry))}>Export CSV</button>
+        </div>
+        <div className="gp-page">
+          <div className="gp-page__icon" aria-hidden="true">{table.proposed ? '✦' : '▦'}</div>
+          <h1 className="gp-title">{label}</h1>
+          <div className="muted small gp-subtitle">
+            <code>{table.id}</code>
+            {table.proposed && <span className="tag">proposed</span>}
+          </div>
+          {readOnly && <div className="gp-callout small"><span aria-hidden="true">🔒</span> {readOnlyWhy}</div>}
+
+          <div className="gp-props">
+            <Property icon={ICON.authoritativeSource} label="Authoritative source">
+              <Editable
+                field={entry.entity.authoritativeSource}
+                label="Authoritative source"
+                readOnly={readOnly}
+                onSave={(v) => onEntityChange(table.id, { authoritativeSource: v })}
+              />
+            </Property>
+            <Property icon={ICON.count} label="Attributes">
+              <div className="gp-value gp-value--readonly">{n}</div>
+            </Property>
+            <Property icon={ICON.definition} label="Defined">
+              <div className="gp-value gp-value--readonly">
+                <Progress entry={entry} /> <span className="muted small">{d} of {n} attributes</span>
+              </div>
+            </Property>
+          </div>
+
+          <Body
+            title="Business definition"
+            field={entry.entity.definition}
+            readOnly={readOnly}
+            onSave={(v) => onEntityChange(table.id, { description: v })}
+            hint={table.proposed ? 'Also the table’s comment in its DDL.' : null}
+          />
+          <Body title="Notes" field={entry.entity.notes} readOnly={readOnly} onSave={(v) => onEntityChange(table.id, { notes: v })} />
+        </div>
+
+        <div className="gp-page gp-page--wide gp-attrs">
+          <div className="gp-db__head">
+            <h2 className="gp-db__title">Attributes</h2>
+            <span className="gp-db__view">▤ Table</span>
+            <span className="grow" />
+            <button
+              type="button"
+              className={`gp-chip${missingOnly ? ' active' : ''}`}
+              aria-pressed={missingOnly}
+              onClick={() => setMissingOnly((v) => !v)}
+            >
+              No definition{missingOnly ? ` · ${n - d}` : ''}
+            </button>
+            <input
+              type="search"
+              className="gp-db__search"
+              placeholder="Search attributes…"
+              value={attrQuery}
+              onChange={(e) => setAttrQuery(e.target.value)}
+              aria-label="Search attributes"
+            />
+          </div>
+          <div className="gp-db">
+            <table className="gp-table gp-table--edit">
+              <thead>
+                <tr>
+                  <th className="gp-col--title"><span className="gp-th-icon">Aa</span>Attribute</th>
+                  <th><span className="gp-th-icon">#</span>Data type</th>
+                  {TABLE_KEYS.map((k) => (
+                    <th key={k} className={k === 'definition' ? 'gp-col--wide' : undefined}>
+                      <span className="gp-th-icon">{ICON[k]}</span>
+                      {FIELD[k].label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((a) => {
+                  const c = a.column;
+                  return (
+                    <tr key={c.name} className={peek?.column.name === c.name ? 'gp-row--open' : undefined}>
+                      <td className="gp-col--title">
+                        <div className="gp-titlecell">
+                          <button type="button" className="gp-rowlink" onClick={() => onNavigate({ id: table.id, column: c.name })}>
+                            {c.label ?? c.name}
+                          </button>
+                          {c.pk && <span className="key pk">PK</span>}
+                          {c.fk && <span className="key fk">FK</span>}
+                          <button type="button" className="gp-open" onClick={() => onNavigate({ id: table.id, column: c.name })} aria-label={`Open ${c.label ?? c.name}`}>
+                            ⤢ Open
+                          </button>
+                        </div>
+                      </td>
+                      <td><code className="gp-code muted">{c.displayType ?? c.type}</code></td>
+                      {TABLE_KEYS.map((k) => (
+                        <td key={k} className={k === 'definition' ? 'gp-col--wide' : undefined}>
+                          <Editable
+                            field={a.fields[k]}
+                            kind={kindOf(k)}
+                            options={options[k]}
+                            label={`${FIELD[k].label} of ${c.label ?? c.name}`}
+                            readOnly={readOnly}
+                            empty=""
+                            className="gp-cell"
+                            onSave={(v) => saveAttr(c.name, { [k]: v })}
+                          />
+                        </td>
+                      ))}
+                    </tr>
+                  );
+                })}
+                {!rows.length && (
+                  <tr>
+                    <td colSpan={TABLE_KEYS.length + 2} className="muted small gp-none">
+                      {missingOnly && !aq ? 'Every attribute has a business definition.' : 'No attributes match.'}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          <div className="gp-db__foot small muted">
+            {rows.length} of {n} attributes · <span className="gp-inferred">Grey italic</span> values are inferred from the model; click one to set your own.
+          </div>
+        </div>
+      </main>
+      {peek && (
+        <AttributePeek
+          key={peek.column.name}
+          entityLabel={label}
+          entityName={table.name}
+          attribute={peek}
+          index={peekIndex}
+          count={entry.attributes.length}
+          readOnly={readOnly}
+          derived={Object.keys(derivations).some((k) => k.toLowerCase() === peek.column.name.toLowerCase())}
+          proposed={table.proposed}
+          options={options}
+          onClose={() => onNavigate({ id: table.id, column: null })}
+          onStep={(dir) => onNavigate({ id: table.id, column: entry.attributes[peekIndex + dir]?.column.name ?? at.column })}
+          onSave={saveAttr}
+        />
+      )}
+    </div>
+  );
+}
