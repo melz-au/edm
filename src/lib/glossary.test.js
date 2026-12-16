@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  cleanGlossary, glossaryCsv, glossaryEntry, inferAttributeType, moveGlossary, renameGlossaryColumns, setGlossaryAttribute, setGlossaryEntity,
+  cleanAttribute, cleanGlossary, glossaryCsv, glossaryEntry, inferAttributeType, moveGlossary, renameGlossaryColumns, setGlossaryAttribute, setGlossaryEntity,
 } from './glossary.js';
 import { emptyProposal, proposedTableId, removeEntity, retargetContent, setAttributeGlossary, upsertEntity, validateProposal } from './proposals.js';
 
@@ -53,13 +53,13 @@ test('a glossary entry: set values win, the rest is taken or inferred from the m
   assert.deepEqual(f('net_amount').derivationType, { value: 'Derived', from: 'inferred' });
   assert.deepEqual(f('net_amount').derivationRule, { value: 'total_amount - tax', from: 'set' });
   assert.deepEqual(f('net_amount').sourceAttribute, { value: 'orders.total_amount', from: 'model' });
-  assert.deepEqual(f('order_id').derivationType, { value: 'Direct', from: 'inferred' });
+  assert.deepEqual(f('order_id').derivationType, { value: 'Direct Mapping', from: 'inferred' });
   assert.deepEqual(f('order_id').notes, { value: null, from: null });
 
   const csv = glossaryCsv('Order', entry).split('\r\n');
   assert.equal(csv.length, 1 + orders.columns.length);
   assert.match(csv[0], /^Entity,Entity definition,Attribute,Data type,Business definition,Source system attribute,Authoritative source,Attribute type,Derivation type,Derivation rule,Lookup table,Default rule,Notes$/);
-  assert.match(csv.find((r) => r.includes('status_code')), /,status_code,string,Where the order is in fulfilment,,SAP ECC,Code,Direct,,ref\.order_status,'NEW',$/);
+  assert.match(csv.find((r) => r.includes('status_code')), /,status_code,string,Where the order is in fulfilment,,SAP ECC,Code,Direct Mapping,,ref\.order_status,'NEW',$/);
 });
 
 test('glossary edits: clearing removes, renames and removals follow, junk is trimmed away', () => {
@@ -99,4 +99,9 @@ test('in a data model: saved, kept through renames, removals and moves; proposed
   assert.equal(renamed.glossary[id], undefined);
   assert.deepEqual(removeEntity(p, scope, 'orders').glossary, {});
   assert.ok(retargetContent(p, scope, 'main.gold').glossary['main.gold.orders']);
+});
+
+test('an old "Direct" derivation type reads as "Direct Mapping"', () => {
+  assert.deepEqual(cleanAttribute({ derivationType: 'Direct' }), { derivationType: 'Direct Mapping' });
+  assert.deepEqual(cleanAttribute({ derivationType: 'Derived' }), { derivationType: 'Derived' });
 });

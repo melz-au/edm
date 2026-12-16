@@ -360,7 +360,7 @@ Blank fields show what the model suggests, in grey italics. Set your own to repl
 | Source system attribute | A derivation's source columns |
 | Authoritative source | The entity's authoritative source, or its schema |
 | Attribute type | Keys, data type and name: Identifier, Foreign key, Code, Descriptive, Measure, Date/time or Flag |
-| Derivation type | Derived, Lookup or Direct |
+| Derivation type | Derived, Lookup or Direct Mapping |
 | Derivation rule | The derivation's rule |
 | Lookup table | The table a foreign key points to |
 

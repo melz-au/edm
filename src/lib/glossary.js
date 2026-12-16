@@ -34,7 +34,7 @@ export const ATTRIBUTE_FIELDS = [
 const KEYS = ATTRIBUTE_FIELDS.map((f) => f.key);
 
 export const ATTRIBUTE_TYPES = ['Identifier', 'Foreign key', 'Code', 'Descriptive', 'Measure', 'Date/time', 'Flag'];
-export const DERIVATION_TYPES = ['Direct', 'Derived', 'Lookup', 'Aggregated', 'Constant', 'System generated'];
+export const DERIVATION_TYPES = ['Direct Mapping', 'Derived', 'Lookup', 'Aggregated', 'Constant', 'System generated'];
 
 const LIMIT = { short: 300, long: 4000, tables: 10_000, columns: 300 };
 const str = (v) => (typeof v === 'string' ? v.trim() : '');
@@ -45,7 +45,9 @@ export function cleanAttribute(a) {
   if (!a || typeof a !== 'object') return null;
   const out = {};
   for (const k of KEYS) {
-    const v = clip(k, a[k]);
+    let v = clip(k, a[k]);
+    // "Direct" was renamed "Direct Mapping"; models saved before keep reading right.
+    if (k === 'derivationType' && v === 'Direct') v = 'Direct Mapping';
     if (v) out[k] = v;
   }
   return Object.keys(out).length ? out : null;
@@ -176,7 +178,7 @@ export function glossaryEntry({ table, glossary, meta, derivations = {}, relatio
       sourceAttribute: d?.sources?.length ? { value: d.sources.map((s) => `${labelOf(s.table)}.${s.column}`).join(', '), from: 'model' } : null,
       authoritativeSource: entitySource.value ? { value: entitySource.value, from: 'inferred' } : null,
       attributeType: { value: inferAttributeType(c), from: 'inferred' },
-      derivationType: { value: d ? 'Derived' : lookup ? 'Lookup' : 'Direct', from: 'inferred' },
+      derivationType: { value: d ? 'Derived' : lookup ? 'Lookup' : 'Direct Mapping', from: 'inferred' },
       derivationRule: d?.rule ? { value: d.rule, from: 'model' } : null,
       lookupTable: lookup ? { value: labelOf(lookup), from: 'inferred' } : null,
       defaultRule: null,
