@@ -321,6 +321,36 @@ opens the same screen at that entity.)
   source, lookup table, default rule, derivation rule), then its business
   definition and notes as blocks. **↑**/**↓** step through the attributes;
   **Esc** or **⇥** closes the peek.
+- **Renaming an entity:** click the page title to rename it (Enter or click
+  away to keep it, Esc to cancel).
+  - In the physical view, a proposed entity's title is its table name. Renaming
+    it carries the new name through its relationships, layout, groups,
+    derivations and glossary, and the generated DDL. A name already used in the
+    schema is refused.
+  - In the logical and conceptual views, and for tables from the schema, the
+    title is the **Business name**, which those views show as the entity's
+    label. Tables from the schema keep their table name, since that comes from
+    the source.
+  - The **Table name** and **Business name** properties can also be edited.
+- **Data types:** a proposed entity's data types can be changed from the
+  attributes table or the attribute's peek. The picker lists only types
+  Databricks SQL supports, grouped as:
+  - Numeric: `BIGINT`, `INT`, `SMALLINT`, `TINYINT`, `DECIMAL(p,s)`, `DOUBLE`,
+    `FLOAT`.
+  - Text: `STRING`, `VARCHAR(n)`, `CHAR(n)`.
+  - Date and time: `DATE`, `TIMESTAMP`, `TIMESTAMP_NTZ`.
+  - Other: `BOOLEAN`, `BINARY`, `VARIANT`.
+  - Complex: `ARRAY<…>`, `MAP<…, …>`, `STRUCT<…>`.
+
+  Types that take sizes open a small form (precision and scale, length, element
+  type, key and value types, or fields) with a preview. You can also type a type
+  such as `DECIMAL(18,2)` or `array<string>`. It is checked (for example
+  `DECIMAL` precision is 1–38 and the scale is no more than the precision),
+  written the standard way, and other databases' types such as `NVARCHAR` are
+  refused. Lakebase models list PostgreSQL types instead.
+
+  The diagram's entity editor checks types the same way. Columns of tables from
+  the schema keep the source's types.
 
 Blank fields show what the model suggests, in grey italics. Set your own to replace it:
 

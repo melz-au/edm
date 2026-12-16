@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Handle, Position } from '@xyflow/react';
 import { IDENT, proposedTableId, referenceTargets, upsertEntity, validateProposal } from '../lib/proposals.js';
+import { checkType, typeCatalog } from '../lib/datatypes.js';
 import { TABLE_HANDLE_BOTTOM, TABLE_HANDLE_IN, TABLE_HANDLE_OUT, TABLE_HANDLE_TOP } from '../lib/layout.js';
 
 // Suggested data types for the source the entity will be built in.
@@ -138,13 +139,21 @@ export default function EntityEditor({ source, scope, model, proposal, entity, i
       setError(`${clash.proposed ? 'A proposed entity' : 'A table'} called ${clash.name} already exists in this schema.`);
       return;
     }
-    const columns = rows
-      .filter((r) => r.name.trim() || r.type.trim() || r.ref)
+    // Only types the platform supports, in their usual spelling.
+    const used = rows.filter((r) => r.name.trim() || r.type.trim() || r.ref);
+    for (const r of used) {
+      const checked = checkType(source, r.type);
+      if (!checked.ok) {
+        setError(`${r.name.trim() || 'A column'}: ${checked.error}`);
+        return;
+      }
+    }
+    const columns = used
       .map((r) => {
         const target = r.ref ? byKey.get(r.ref) : null;
         return {
           name: r.name.trim(),
-          type: r.type.trim(),
+          type: checkType(source, r.type).type,
           pk: r.pk,
           nullable: !(r.pk || r.required),
           comment: r.comment.trim() || null,
@@ -202,7 +211,7 @@ export default function EntityEditor({ source, scope, model, proposal, entity, i
         aria-label="Description"
       />
       <datalist id="entity-types">
-        {TYPES[source].map((t) => <option key={t} value={t} />)}
+        {typeCatalog(source).map((t) => <option key={t.name} value={t.example ?? t.name} label={t.hint} />)}
       </datalist>
       {rows.map((r, i) => (
         <div key={i} className="edit-col">
@@ -227,7 +236,8 @@ export default function EntityEditor({ source, scope, model, proposal, entity, i
               aria-label="Column name"
             />
             <input
-              className={`col-type ${NO_FLOW}`}
+              className={`col-type ${NO_FLOW}${r.type.trim() && !checkType(source, r.type).ok ? ' invalid' : ''}`}
+              title={r.type.trim() && !checkType(source, r.type).ok ? checkType(source, r.type).error : undefined}
               list="entity-types"
               value={r.type}
               onChange={(e) => update(i, { type: e.target.value })}

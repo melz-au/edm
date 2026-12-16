@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import BlockEditor from './BlockEditor.jsx';
+import TypePicker from './TypePicker.jsx';
 import { useEscape } from '../lib/escape.js';
 import { plainText } from '../lib/blocks.js';
+import { entityName } from '../lib/modelLevels.js';
 import { ATTRIBUTE_FIELDS, ATTRIBUTE_TYPES, DERIVATION_TYPES, glossaryCsv, glossaryEntry } from '../lib/glossary.js';
 
 // Notion's option colours: an option keeps its colour wherever it shows.
@@ -40,7 +42,7 @@ function Shown({ field, kind, empty = 'Empty' }) {
   const text = kind === 'long' ? plainText(field.value) : field.value;
   return (
     <span className={inferred ? 'gp-inferred' : undefined} title={inferred ? `${FROM[field.from]} — set your own to replace it` : undefined}>
-      {kind === 'select' ? <Tag value={field.value} /> : kind === 'code' ? <code className="gp-code">{text}</code> : text}
+      {kind === 'select' ? <Tag value={field.value} /> : kind === 'code' ? <code className="gp-code">{text}</code> : kind === 'type' || kind === 'name' ? <code className="gp-code gp-code--type">{text}</code> : text}
     </span>
   );
 }
@@ -196,16 +198,18 @@ function TextMenu({ field, kind, label, onSave, onClose, style }) {
 }
 
 /** A value you click to edit in place, as in a Notion property or table cell. */
-function Editable({ field, kind = 'text', options, label, onSave, readOnly, empty, className = '' }) {
+function Editable({ field, kind = 'text', options, label, onSave, readOnly, empty, className = '', source }) {
   const [open, setOpen] = useState(null); // where the editor opens: fixed to the value, so tables that scroll don't clip it
   const btn = useRef(null);
   const show = () => {
     const r = btn.current.getBoundingClientRect();
-    const tall = kind === 'select' ? 340 : 160;
+    const tall = kind === 'select' ? 340 : kind === 'type' ? 420 : 160;
     const below = window.innerHeight - r.top > tall;
-    const width = Math.max(r.width, kind === 'select' ? 300 : 320);
+    const width = Math.max(r.width, kind === 'select' ? 300 : kind === 'type' ? 360 : 320);
     const left = Math.max(8, Math.min(r.left, window.innerWidth - width - 8));
-    setOpen(below ? { position: 'fixed', top: r.top, left, width } : { position: 'fixed', bottom: window.innerHeight - r.bottom, top: 'auto', left, width });
+    // minWidth: .gp-pop's 100% would mean the whole window once it is fixed.
+    const box = { position: 'fixed', left, width, minWidth: 0 };
+    setOpen(below ? { ...box, top: r.top } : { ...box, bottom: window.innerHeight - r.bottom, top: 'auto' });
   };
   // A scrolled page moves the value away from its editor: close it (text is saved).
   useEffect(() => {
@@ -230,12 +234,113 @@ function Editable({ field, kind = 'text', options, label, onSave, readOnly, empt
         <Shown field={field} kind={kind} empty={empty} />
       </button>
       {open &&
-        (kind === 'select' ? (
+        (kind === 'type' ? (
+          <TypePicker source={source} value={field?.value} onPick={onSave} onClose={() => setOpen(null)} style={open} />
+        ) : kind === 'select' ? (
           <SelectMenu options={options ?? []} field={field} onPick={onSave} onClose={() => setOpen(null)} style={open} />
         ) : (
           <TextMenu field={field} kind={kind} label={label} onSave={onSave} onClose={() => setOpen(null)} style={open} />
         ))}
     </div>
+  );
+}
+
+/**
+ * The page title, renamed in place as in Notion: click, type, Enter (or click
+ * away) to keep it, Esc to put it back. `onRename` may throw to refuse a name.
+ */
+function Title({ value, placeholder, onRename, hint }) {
+  const [draft, setDraft] = useState(null);
+  const [error, setError] = useState(null);
+  const ref = useRef(null);
+  useEffect(() => {
+    setDraft(null);
+    setError(null);
+  }, [value]);
+  useLayoutEffect(() => {
+    if (draft == null || !ref.current) return;
+    ref.current.style.height = '0px';
+    ref.current.style.height = `${ref.current.scrollHeight}px`;
+  }, [draft]);
+  if (!onRename) return <h1 className="gp-title" title={hint ?? undefined}>{value}</h1>;
+  const keep = () => {
+    const next = (draft ?? value).trim();
+    if (next === value) {
+      setDraft(null);
+      return;
+    }
+    try {
+      onRename(next);
+      setDraft(null);
+      setError(null);
+    } catch (err) {
+      setError(err.message);
+      ref.current?.focus();
+    }
+  };
+  return (
+    <>
+      {draft == null ? (
+        <h1 className="gp-title gp-title--edit" title={hint ?? 'Click to rename'}>
+          <button type="button" className="gp-title__btn" onClick={() => setDraft(value)}>{value}</button>
+        </h1>
+      ) : (
+        <h1 className="gp-title">
+          <textarea
+            ref={ref}
+            autoFocus
+            rows={1}
+            className="gp-title__input"
+            value={draft}
+            placeholder={placeholder}
+            aria-label="Name"
+            aria-invalid={Boolean(error)}
+            onFocus={(e) => e.target.select()}
+            onChange={(e) => {
+              setDraft(e.target.value.replace(/\n/g, ''));
+              setError(null);
+            }}
+            onBlur={keep}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                keep();
+              } else if (e.key === 'Escape') {
+                e.preventDefault();
+                setDraft(null);
+                setError(null);
+              }
+            }}
+          />
+        </h1>
+      )}
+      {error && <div className="gp-title__error small" role="alert">{error}</div>}
+    </>
+  );
+}
+
+/** The table name as a property: edited in place, with the refusal shown under it. */
+function RenameValue({ value, readOnly, onRename }) {
+  const [error, setError] = useState(null);
+  useEffect(() => setError(null), [value]);
+  return (
+    <>
+      <Editable
+        field={{ value, from: 'set' }}
+        kind="name"
+        label="Table name"
+        readOnly={readOnly}
+        onSave={(v) => {
+          try {
+            if (v.trim() && v.trim() !== value) onRename(v.trim());
+            setError(null);
+          } catch (err) {
+            setError(err.message);
+          }
+        }}
+      />
+      {error && <div className="gp-title__error small" role="alert">{error}</div>}
+    </>
   );
 }
 
@@ -285,7 +390,7 @@ function Body({ title, field, readOnly, onSave, hint }) {
 }
 
 /** The side peek with one attribute's page. */
-function AttributePeek({ entityLabel, entityName, attribute, index, count, readOnly, derived, proposed, options, onClose, onStep, onSave }) {
+function AttributePeek({ entityLabel, entityName, attribute, index, count, readOnly, derived, proposed, options, source, onTypeChange, onClose, onStep, onSave }) {
   useEscape(onClose);
   const c = attribute.column;
   const f = attribute.fields;
@@ -308,9 +413,20 @@ function AttributePeek({ entityLabel, entityName, attribute, index, count, readO
         <h2 className="gp-title gp-title--peek">{c.label ?? c.name}</h2>
         {c.label && c.label !== c.name && <div className="muted small gp-subtitle">Column <code>{c.name}</code> of {entityName}</div>}
         <div className="gp-props">
-          <Property icon={ICON.dataType} label="Data type">
-            <div className="gp-value gp-value--readonly">
-              <code className="gp-code gp-code--type">{c.displayType ?? c.type}</code>
+          <Property
+            icon={ICON.dataType}
+            label="Data type"
+            hint={onTypeChange ? `A ${source === 'lakebase' ? 'Lakebase (Postgres)' : 'Databricks'} type; it goes into the entity’s DDL.` : 'Data types of tables already in the schema are changed in the source.'}
+          >
+            <div className="gp-typeprop">
+              <Editable
+                field={{ value: onTypeChange ? c.type : c.displayType ?? c.type, from: 'set' }}
+                kind="type"
+                label="Data type"
+                source={source}
+                readOnly={!onTypeChange}
+                onSave={onTypeChange ? (t) => onTypeChange(c.name, t) : null}
+              />
               {c.pk && <span className="key pk">PK</span>}
               {c.fk && <span className="key fk">FK</span>}
               {c.nullable === false && <span className="muted small"> required</span>}
@@ -394,6 +510,10 @@ export default function GlossaryPage({
   onEntityChange,
   onAttributeChange,
   onShowOnDiagram,
+  source,
+  onTypeChange,
+  physical = true,
+  onRename,
 }) {
   const [query, setQuery] = useState('');
   const [attrQuery, setAttrQuery] = useState('');
@@ -532,6 +652,8 @@ export default function GlossaryPage({
   const peek = peekIndex >= 0 ? entry.attributes[peekIndex] : null;
   const derivations = derivationsOf(table.id) ?? {};
   const saveAttr = (column, patch) => onAttributeChange(table.id, column, patch);
+  // Data types are the model's own only for proposed entities; schema tables are changed in the source.
+  const saveType = !readOnly && table.proposed && onTypeChange ? (column, type) => onTypeChange(table.id, column, type) : null;
 
   return (
     <div className={`gp${peek ? ' gp--peek' : ''}`}>
@@ -550,7 +672,24 @@ export default function GlossaryPage({
         </div>
         <div className="gp-page">
           <div className="gp-page__icon" aria-hidden="true">{table.proposed ? '✦' : '▦'}</div>
-          <h1 className="gp-title">{label}</h1>
+          {(() => {
+            // The title renames what it shows: the table (a proposed entity's) in the physical
+            // view, the business name in the logical and conceptual views.
+            const businessName = metaOf(table)?.name ?? '';
+            if (readOnly) return <Title value={label} />;
+            if (!physical) {
+              return (
+                <Title
+                  value={label}
+                  placeholder={entityName(table.name)}
+                  hint={`Click to change the business name (table ${table.name})`}
+                  onRename={(v) => onEntityChange(table.id, { name: v === entityName(table.name) && !businessName ? null : v || null })}
+                />
+              );
+            }
+            if (table.proposed && onRename) return <Title value={table.name} hint="Click to rename the entity" onRename={(v) => onRename(table.id, v)} />;
+            return <Title value={label} hint="A schema table keeps its name; give it a business name below" />;
+          })()}
           <div className="muted small gp-subtitle">
             <code>{table.id}</code>
             {table.proposed && <span className="tag">proposed</span>}
@@ -558,6 +697,25 @@ export default function GlossaryPage({
           {readOnly && <div className="gp-callout small"><span aria-hidden="true">🔒</span> {readOnlyWhy}</div>}
 
           <div className="gp-props">
+            <Property
+              icon="Aa"
+              label="Table name"
+              hint={table.proposed ? 'The entity’s name in its DDL. Renaming keeps its keys, links, glossary and notes.' : 'A table already in the schema keeps its name.'}
+            >
+              <RenameValue
+                value={table.name}
+                readOnly={readOnly || !table.proposed || !onRename}
+                onRename={(v) => onRename(table.id, v)}
+              />
+            </Property>
+            <Property icon="✎" label="Business name" hint="The entity’s name in the logical and conceptual views">
+              <Editable
+                field={metaOf(table)?.name ? { value: metaOf(table).name, from: 'set' } : { value: entityName(table.name), from: 'inferred' }}
+                label="Business name"
+                readOnly={readOnly}
+                onSave={(v) => onEntityChange(table.id, { name: v.trim() || null })}
+              />
+            </Property>
             <Property icon={ICON.authoritativeSource} label="Authoritative source">
               <Editable
                 field={entry.entity.authoritativeSource}
@@ -639,7 +797,17 @@ export default function GlossaryPage({
                           </button>
                         </div>
                       </td>
-                      <td><code className="gp-code muted">{c.displayType ?? c.type}</code></td>
+                      <td>
+                        <Editable
+                          field={{ value: saveType ? c.type : c.displayType ?? c.type, from: 'set' }}
+                          kind="type"
+                          label={`Data type of ${c.label ?? c.name}`}
+                          source={source}
+                          readOnly={!saveType}
+                          className="gp-cell"
+                          onSave={saveType ? (t) => saveType(c.name, t) : null}
+                        />
+                      </td>
                       {TABLE_KEYS.map((k) => (
                         <td key={k} className={k === 'definition' ? 'gp-col--wide' : undefined}>
                           <Editable
@@ -687,6 +855,8 @@ export default function GlossaryPage({
           onClose={() => onNavigate({ id: table.id, column: null })}
           onStep={(dir) => onNavigate({ id: table.id, column: entry.attributes[peekIndex + dir]?.column.name ?? at.column })}
           onSave={saveAttr}
+          source={source}
+          onTypeChange={saveType}
         />
       )}
     </div>

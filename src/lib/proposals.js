@@ -37,10 +37,11 @@
 // Used by both the browser and the server, so no browser or Node APIs here.
 
 import { cleanGlossary, moveGlossary, setGlossaryAttribute } from './glossary.js';
+import { checkType } from './datatypes.js';
 export const IDENT = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
 const TYPE = /^[A-Za-z][A-Za-z0-9_ ]*(\([0-9, ]+\))?(\[\])?$/;
 export const LIMITS = {
-  tables: 2000, columns: 300, comment: 1000, type: 64, relationships: 5000, phrase: 100,
+  tables: 2000, columns: 300, comment: 1000, type: 300, relationships: 5000, phrase: 100,
   included: 2000, description: 2000, notes: 5000, owner: 200, tags: 20, tag: 40, name: 100, groups: 500,
   packages: 200, packageSource: 500_000, rule: 2000, ruleSources: 20,
   // Per-table settings (cardinality, star roles, notes, anchors, derivations, tables left out).
@@ -138,7 +139,8 @@ export function validateProposal(content) {
       if (seenCols.has(cname.toLowerCase())) throw new ProposalError(`${name} has more than one column called ${cname}`);
       seenCols.add(cname.toLowerCase());
       const type = str(c.type);
-      if (!type || type.length > LIMITS.type || !TYPE.test(type)) {
+      // A simple type name (any dialect), or a Databricks complex type such as ARRAY<STRING>.
+      if (!type || type.length > LIMITS.type || !(TYPE.test(type) || (/[<>]/.test(type) && checkType('uc', type).ok))) {
         throw new ProposalError(`${name}.${cname}: "${type}" isn't a valid data type`);
       }
       const pk = Boolean(c.pk);
@@ -796,6 +798,37 @@ export function retargetContent(content, fromScope, toScope) {
  * rule is its derivation's rule, so those are written there; the rest go to
  * the glossary.
  */
+/**
+ * Renames a proposed entity: everything kept against it (positions, keys,
+ * drawn relationships, metadata, glossary, derivations…) follows the new name.
+ * `taken` is the other table names in the schema, which it can't take.
+ */
+export function renameEntity(proposal, scope, id, name, taken = []) {
+  const n = str(name);
+  const table = proposal.tables.find((t) => proposedTableId(scope, t.name) === id);
+  if (!table) throw new ProposalError('Only a proposed entity can be renamed; give a table from the schema a business name instead.');
+  if (!IDENT.test(n)) throw new ProposalError(`"${n}" isn't a valid entity name: use letters, digits and underscores, starting with a letter`);
+  if (n === table.name) return proposal;
+  if (n.length > LIMITS.name * 2) throw new ProposalError('The name is too long.');
+  const clash = taken.find((t) => t.toLowerCase() === n.toLowerCase() && t.toLowerCase() !== table.name.toLowerCase());
+  if (clash) throw new ProposalError(`A table called ${clash} already exists in this schema.`);
+  return validateProposal(upsertEntity(proposal, scope, { ...table, name: n }, table.name));
+}
+
+/**
+ * Changes a proposed entity's column type. The type is checked for where the
+ * model is built (`source`) and kept in its usual spelling; a bad type throws.
+ */
+export function setColumnType(proposal, scope, source, tableId, column, type) {
+  const checked = checkType(source, type);
+  if (!checked.ok) throw new ProposalError(checked.error);
+  const table = proposal.tables.find((t) => proposedTableId(scope, t.name) === tableId);
+  if (!table) throw new ProposalError('Only a proposed entity’s data types can be changed here.');
+  if (!table.columns.some((c) => c.name === column)) throw new ProposalError(`${table.name} has no column called ${column}`);
+  const tables = proposal.tables.map((t) => (t === table ? { ...t, columns: t.columns.map((c) => (c.name === column ? { ...c, type: checked.type } : c)) } : t));
+  return validateProposal({ ...proposal, tables });
+}
+
 export function setAttributeGlossary(proposal, scope, tableId, column, patch) {
   let next = proposal;
   const rest = { ...patch };
