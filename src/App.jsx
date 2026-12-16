@@ -1796,6 +1796,7 @@ export default function App() {
               onAddEntity={() => (editing ? setNotice('Finish or cancel the entity you are editing first.') : startNewEntity())}
               onGenerateDdl={() => setDialog({ type: 'ddl', only: null })}
               onImportDtsx={() => (editing ? setNotice('Finish or cancel the entity you are editing first.') : setDialog({ type: 'dtsx' }))}
+              onImportSsas={() => (editing ? setNotice('Finish or cancel the entity you are editing first.') : setDialog({ type: 'ssas' }))}
               packages={proposal.packages ?? []}
               onOpenPackage={(id) => setDialog({ type: 'packageSource', id })}
               confirmDiscard={confirmDiscard}
@@ -2113,7 +2114,7 @@ export default function App() {
           {loading && <div className="overlay">Loading…</div>}
           {!loading && view && view.tables.length === 0 && source === 'blank' && (
             <div className="overlay">
-              A blank model: right-click the canvas to propose an entity, or use <strong>Import SSIS (.dtsx)</strong> or{' '}
+              A blank model: right-click the canvas to propose an entity, or use <strong>Import SSIS (.dtsx)</strong>, <strong>Import SSAS model</strong> or{' '}
               <strong>Import JSON</strong> in the Data model panel.
             </div>
           )}
@@ -2374,8 +2375,10 @@ export default function App() {
           onSubmitted={submitted}
         />
       )}
-      {dialog?.type === 'dtsx' && (
+      {(dialog?.type === 'dtsx' || dialog?.type === 'ssas') && (
         <DtsxDialog
+          key={dialog.type}
+          kind={dialog.type === 'ssas' ? 'ssas' : 'ssis'}
           ucDefaults={source === 'uc' ? { catalog, schema } : {}}
           source={source}
           scope={scope}
@@ -2411,7 +2414,7 @@ export default function App() {
         const pkg = proposal.packages.find((x) => x.id === dialog.id);
         return (
           <Modal
-            title={`Package source: ${pkg.name}`}
+            title={`${pkg.source?.package?.kind?.startsWith('SSAS') ? 'Model' : 'Package'} source: ${pkg.name}`}
             subtitle={`Imported from ${pkg.file ?? pkg.name}${pkg.importedAt ? ` on ${new Date(pkg.importedAt).toLocaleString()}` : ''}; kept with the data model.`}
             wide
             onClose={() => setDialog(null)}

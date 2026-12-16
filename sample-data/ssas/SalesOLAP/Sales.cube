@@ -1,0 +1,46 @@
+<Cube xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="http://schemas.microsoft.com/analysisservices/2003/engine">
+  <ID>Sales</ID>
+  <Name>Sales</Name>
+  <Dimensions>
+    <Dimension><ID>Product</ID><Name>Product</Name><DimensionID>Dim Product</DimensionID>
+      <Attributes><Attribute><AttributeID>Product Key</AttributeID></Attribute></Attributes>
+    </Dimension>
+  </Dimensions>
+  <MdxScripts>
+    <MdxScript><ID>MdxScript</ID><Name>MdxScript</Name>
+      <Commands><Command><Text>CALCULATE;
+CREATE MEMBER CURRENTCUBE.[Measures].[Avg Price]
+ AS [Measures].[Sales Amount] / [Measures].[Qty],
+FORMAT_STRING = "Currency",
+VISIBLE = 1;</Text></Command></Commands>
+    </MdxScript>
+  </MdxScripts>
+  <MeasureGroups>
+    <MeasureGroup>
+      <ID>Fact Orders</ID>
+      <Name>Fact Orders</Name>
+      <Measures>
+        <Measure>
+          <ID>Qty</ID><Name>Qty</Name>
+          <Source><DataType>Integer</DataType><Source xsi:type="ColumnBinding"><TableID>FactOrders</TableID><ColumnID>Qty</ColumnID></Source></Source>
+        </Measure>
+        <Measure>
+          <ID>Sales Amount</ID><Name>Sales Amount</Name><AggregateFunction>Sum</AggregateFunction>
+          <Source><DataType>Double</DataType><Source xsi:type="ColumnBinding"><TableID>FactOrders</TableID><ColumnID>Price</ColumnID></Source></Source>
+        </Measure>
+      </Measures>
+      <Dimensions>
+        <Dimension xsi:type="RegularMeasureGroupDimension">
+          <CubeDimensionID>Product</CubeDimensionID>
+          <Attributes>
+            <Attribute>
+              <AttributeID>Product Key</AttributeID>
+              <KeyColumns><KeyColumn><DataType>Integer</DataType><Source xsi:type="ColumnBinding"><TableID>FactOrders</TableID><ColumnID>ProductKey</ColumnID></Source></KeyColumn></KeyColumns>
+              <Type>Granularity</Type>
+            </Attribute>
+          </Attributes>
+        </Dimension>
+      </Dimensions>
+    </MeasureGroup>
+  </MeasureGroups>
+</Cube>

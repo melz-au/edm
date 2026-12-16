@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<DataSource xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="RelationalDataSource" xmlns="http://schemas.microsoft.com/analysisservices/2003/engine">
+  <ID>SalesDW</ID>
+  <Name>Sales DW</Name>
+  <ConnectionString>Provider=SQLNCLI11.1;Data Source=sqldw;Integrated Security=SSPI;Initial Catalog=SalesDW</ConnectionString>
+  <ImpersonationInfo><ImpersonationMode>ImpersonateServiceAccount</ImpersonationMode></ImpersonationInfo>
+</DataSource>

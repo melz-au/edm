@@ -67,7 +67,8 @@ export default function PackageSource({ source, fileName, ucDefaults, focus }) {
             {[
               p.creator && `Created by ${p.creator}`,
               p.created,
-              p.productVersion && `SSIS ${p.productVersion}`,
+              p.kind ? [p.kind, p.productVersion].filter(Boolean).join(', ') : p.productVersion && `SSIS ${p.productVersion}`,
+              p.files?.length > 1 && `from ${p.files.join(', ')}`,
               p.protection && `Protection: ${p.protection}`,
             ].filter(Boolean).join(' · ')}
           </div>
@@ -151,6 +152,28 @@ export default function PackageSource({ source, fileName, ucDefaults, focus }) {
         <p className="muted small">Hover a connection for its connection string; passwords are masked.</p>
       </Section>
 
+      {source.measures && (
+        <Section title="Measures and calculations" count={source.measures.length}>
+          <p className="muted small">
+            Measures are calculated when the model is queried, so they aren't columns and aren't added to the data model. Their {[...new Set(source.measures.map((m) => m.language))].join(' and ')} is kept here to rewrite as SQL views or queries.
+          </p>
+          {source.measures.map((m, i) => (
+            <div key={i} className="pkg-query">
+              <div className="pkg-query__head">
+                <span className="tag">{m.language}</span>
+                <span><strong>{m.name}</strong> in {m.table}</span>
+                {m.format && <span className="muted small">· format {m.format}</span>}
+                <span className="grow" />
+                <CopyButton text={m.expression} />
+              </div>
+              <pre className="pkg-code">{m.expression}</pre>
+            </div>
+          ))}
+        </Section>
+      )}
+
+      {!p.kind && (
+      <>
       <Section title="Variables" count={source.variables?.length ?? 0}>
         <table className="grid compact pkg-table">
           <thead><tr><th>Name</th><th>Scope</th><th>Value</th><th>Expression</th></tr></thead>
@@ -204,6 +227,8 @@ export default function PackageSource({ source, fileName, ucDefaults, focus }) {
           </div>
         ))}
       </Section>
+      </>
+      )}
       </>
       )}
     </div>

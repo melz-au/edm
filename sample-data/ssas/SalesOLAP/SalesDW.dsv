@@ -1,0 +1,54 @@
+<DataSourceView xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns="http://schemas.microsoft.com/analysisservices/2003/engine" dwd:design-time-name="dsv1" xmlns:dwd="http://schemas.microsoft.com/DataWarehouse/Designer/1.0">
+  <ID>Sales DW</ID>
+  <Name>Sales DW</Name>
+  <DataSourceID>SalesDW</DataSourceID>
+  <Schema>
+    <xs:schema id="Sales_x0020_DW" xmlns="" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata" xmlns:msprop="urn:schemas-microsoft-com:xml-msprop">
+      <xs:element name="Sales_x0020_DW" msdata:IsDataSet="true" msdata:UseCurrentLocale="true">
+        <xs:complexType>
+          <xs:choice minOccurs="0" maxOccurs="unbounded">
+            <xs:element name="dbo_DimProduct" msprop:DbTableName="DimProduct" msprop:FriendlyName="DimProduct" msprop:DbSchemaName="dbo" msprop:TableType="Table">
+              <xs:complexType>
+                <xs:sequence>
+                  <xs:element name="ProductKey" msprop:DbColumnName="ProductKey" type="xs:int" />
+                  <xs:element name="ProductName" msprop:DbColumnName="ProductName" minOccurs="0">
+                    <xs:simpleType><xs:restriction base="xs:string"><xs:maxLength value="100" /></xs:restriction></xs:simpleType>
+                  </xs:element>
+                  <xs:element name="ListPrice" msprop:DbColumnName="ListPrice" type="xs:decimal" minOccurs="0" />
+                  <xs:element name="ProductGuid" msprop:DbColumnName="ProductGuid" msdata:DataType="System.Guid, mscorlib" type="xs:string" minOccurs="0" />
+                  <xs:element name="DisplayName" msprop:ComputedColumnExpression="ProductName + ' (' + CAST(ListPrice AS varchar(20)) + ')'" msprop:IsLogical="True" minOccurs="0">
+                    <xs:simpleType><xs:restriction base="xs:string"><xs:maxLength value="130" /></xs:restriction></xs:simpleType>
+                  </xs:element>
+                </xs:sequence>
+              </xs:complexType>
+            </xs:element>
+            <xs:element name="FactOrders" msprop:QueryDefinition="SELECT o.OrderKey, o.ProductKey, o.OrderDate, o.Qty, o.Price FROM dbo.Orders AS o JOIN dbo.DimProduct AS p ON p.ProductKey = o.ProductKey" msprop:FriendlyName="FactOrders" msprop:TableType="View" msprop:IsLogical="True">
+              <xs:complexType>
+                <xs:sequence>
+                  <xs:element name="OrderKey" type="xs:long" />
+                  <xs:element name="ProductKey" type="xs:int" minOccurs="0" />
+                  <xs:element name="OrderDate" type="xs:dateTime" minOccurs="0" />
+                  <xs:element name="Qty" type="xs:short" minOccurs="0" />
+                  <xs:element name="Price" type="xs:double" minOccurs="0" />
+                </xs:sequence>
+              </xs:complexType>
+            </xs:element>
+          </xs:choice>
+        </xs:complexType>
+        <xs:unique name="Constraint1" msdata:PrimaryKey="true">
+          <xs:selector xpath=".//dbo_DimProduct" />
+          <xs:field xpath="ProductKey" />
+        </xs:unique>
+        <xs:unique name="FactOrders_Constraint1" msdata:ConstraintName="Constraint1" msdata:PrimaryKey="true">
+          <xs:selector xpath=".//FactOrders" />
+          <xs:field xpath="OrderKey" />
+        </xs:unique>
+      </xs:element>
+      <xs:annotation>
+        <xs:appinfo>
+          <msdata:Relationship name="FK_FactOrders_DimProduct" msdata:parent="dbo_DimProduct" msdata:child="FactOrders" msdata:parentkey="ProductKey" msdata:childkey="ProductKey" />
+        </xs:appinfo>
+      </xs:annotation>
+    </xs:schema>
+  </Schema>
+</DataSourceView>

@@ -553,7 +553,8 @@ input.invalid { border-color: #f04438 !important; background: #fffbfa; }
 .model-panel__status { margin: 8px 0; }
 .model-panel__status .tag { margin-left: 6px; }
 .model-panel__actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.model-panel__links { display: flex; gap: 12px; margin-top: 8px; }
+.model-panel__links { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; }
+.model-panel__links > .link { white-space: nowrap; }
 .link.danger { color: #b42318; }
 .link:disabled { opacity: 0.5; cursor: not-allowed; }
 .details__actions { display: flex; gap: 6px; margin: 8px 0; }
