@@ -282,20 +282,47 @@ reopening: the **Package and model source** links in the Data model panel open i
 adding entities. A package encrypted as a whole (*Encrypt all with password/user
 key*) can't be read; the import says so.
 
-**Business glossary.** Select an entity and click **Glossary** at the top of the
-details panel. The dialog has two screens:
+**Business glossary.** **Glossary** in the top bar opens the glossary as its own
+screen, edited like Notion. (The **Glossary** button in a table's details panel
+opens the same screen at that entity.)
 
-- **The entity:** a row each for its business definition, authoritative source and
-  notes, then all its attributes listed as links. The definition and notes are
-  the entity's Description and Notes. Each link shows the attribute's type and
-  the start of its definition, and you can filter the list.
-- **An attribute:** opens when you click its link. It has a row for each field:
-  business definition, source system attribute, authoritative source, attribute
-  type, derivation type, derivation rule, lookup table, default rule and notes.
-  Click **← entity name** to go back, or use **Previous** / **Next** to step through
-  the attributes. **Esc** goes back one screen at a time.
+- **Sidebar:** every entity on the diagram, searchable, with a bar showing how
+  many of its attributes have a business definition. **Overview** lists all the
+  entities with their definitions and coverage.
+- **An entity's page:** its title, then properties (authoritative source,
+  attribute count, coverage), then its **Business definition** and **Notes**
+  (the entity's Description and Notes) as blocks, then its **Attributes** as a
+  table. **Show on diagram** goes back to the diagram with the table selected.
+  **Export CSV** writes the entry with one row per attribute.
+- **Blocks:** click anywhere to type. Type **/** for the block menu (text,
+  headings, bulleted, numbered and to-do lists, quote, code, divider), or use
+  Markdown shortcuts at the start of a line: `# `, `## `, `### `, `- `, `1. `,
+  `[] `, `> `, ` ``` `, `---`.
+  - **Enter** starts a new block and **Shift+Enter** a new line. Enter on an
+    empty list item ends the list.
+  - **Backspace** at the start of a block turns it back into text, or joins it
+    to the block above. **↑**/**↓** move between blocks.
+  - **⌘/Ctrl+B**, **I**, **E** and **Shift+X** make the selection bold, italic,
+    code or struck through; `[text](https://…)` makes a link.
+  - Hover a block for **+** (add a block below) and **⋮⋮**. Drag ⋮⋮ to move the
+    block, or click it to turn the block into another kind, duplicate it, move
+    it or delete it.
 
-Each field is saved when you leave it. Blank fields show what the model suggests, in italics:
+  Blocks are saved as Markdown when you click away. Plain text written earlier
+  reads as it did.
+- **The attributes table:** click a cell to edit it in place. Text cells save on
+  **Enter** (Shift+Enter for a new line) or when you click away; **Esc**
+  cancels. Attribute type, derivation type and lookup table are selects with
+  coloured options: search, pick, type a new option to create it, or clear it.
+  Filter the table with **No definition** or the search box.
+- **An attribute's page:** click an attribute's name (or **Open**, shown on
+  hover) to open it in a side peek. It has the attribute's properties (data
+  type, attribute type, derivation type, source system attribute, authoritative
+  source, lookup table, default rule, derivation rule), then its business
+  definition and notes as blocks. **↑**/**↓** step through the attributes;
+  **Esc** or **⇥** closes the peek.
+
+Blank fields show what the model suggests, in grey italics. Set your own to replace it:
 
 | Field | Taken from |
 | --- | --- |
@@ -313,9 +340,9 @@ Some fields are stored elsewhere in the model, so each is kept in one place only
 - A derived column's rule is its derivation rule; edits in either place change
   the same value.
 
-**Export CSV** writes the entry with one row per attribute. The glossary is saved
-with the data model, and the source isn't changed. Without a data model in use,
-the entry is read-only.
+The glossary is saved with the data model, and the source isn't changed. With no
+schema or data model in use, or for a table from another schema, the page is
+read-only and says why.
 
 **Trace an entity back to its packages.** Select a table: the details panel's
 **Packages and models** section lists every imported package (or SSAS model) that touches it, and how:

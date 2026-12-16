@@ -27,7 +27,7 @@ import PackageSource from './components/PackageSource.jsx';
 import Modal from './components/Modal.jsx';
 import { applyDtsxProposal, tracePackages } from './lib/dtsx.js';
 import { renameGlossaryColumns, setGlossaryEntity } from './lib/glossary.js';
-import GlossaryDialog from './components/GlossaryDialog.jsx';
+import GlossaryPage from './components/GlossaryPage.jsx';
 import { lineageOf } from './lib/lineage.js';
 import { useEscape } from './lib/escape.js';
 import ReferenceData from './pages/ReferenceData.jsx';
@@ -84,6 +84,7 @@ const SOURCES = [
 
 const PAGES = [
   { id: 'diagram', label: 'Diagram' },
+  { id: 'glossary', label: 'Glossary' },
   { id: 'refdata', label: 'Reference data' },
   { id: 'approvals', label: 'Approvals' },
   { id: 'writeback', label: 'Write-back' },
@@ -192,6 +193,8 @@ export default function App() {
   const canvasRef = useRef(null);
   const defaults = useRef({});
   const [page, setPage] = useState('diagram');
+  // The glossary page's open entity and attribute ({ id, column }; no id: the overview).
+  const [glossaryAt, setGlossaryAt] = useState({ id: null, column: null });
   const [me, setMe] = useState(null);
   const [pending, setPending] = useState(0);
   const [profiles, setProfiles] = useState(() => new Map());
@@ -1567,6 +1570,37 @@ export default function App() {
         )}
       </header>
 
+      {page === 'glossary' && (
+        <GlossaryPage
+          tables={view?.tables ?? []}
+          glossary={proposal.glossary ?? {}}
+          metaOf={metaOf}
+          derivationsOf={(id) => proposal.derivations?.[id] ?? {}}
+          relationships={view?.relationships ?? []}
+          labelOf={(id) => tablesById.get(id)?.label ?? tablesById.get(id)?.name ?? id}
+          editableOf={(t) =>
+            !scope
+              ? 'Choose a schema, or start a blank model, to write the glossary.'
+              : t.external
+                ? 'This table is from another schema, so its glossary is read-only here.'
+                : editing
+                  ? 'Finish or cancel the entity you are editing on the diagram first.'
+                  : null
+          }
+          at={glossaryAt}
+          onNavigate={setGlossaryAt}
+          onEntityChange={(id, patch) => {
+            if ('authoritativeSource' in patch) editProposal({ ...proposal, glossary: setGlossaryEntity(proposal.glossary, id, patch) });
+            else setEntityMeta(id, patch);
+          }}
+          onAttributeChange={(id, column, patch) => editProposal(setAttributeGlossary(proposal, scope, id, column, patch))}
+          onShowOnDiagram={(id) => {
+            setPage('diagram');
+            // The diagram has to be on screen before it can zoom to the table.
+            requestAnimationFrame(() => requestAnimationFrame(() => focusTable(id)));
+          }}
+        />
+      )}
       {page === 'refdata' && <ReferenceData me={me} onChanged={refreshPending} />}
       {page === 'approvals' && <Approvals me={me} onChanged={refreshPending} />}
       {page === 'writeback' && <Writeback me={me} onChanged={refreshPending} />}
@@ -2311,7 +2345,10 @@ export default function App() {
               onOpenPackage={(id, uses) =>
                 setDialog({ type: 'packageSource', id, focus: { name: selectedTable.label ?? selectedTable.name, queries: [...new Set(uses.map((u) => u.query))], uses } })
               }
-              onShowGlossary={(column) => setDialog({ type: 'glossary', id: selectedTable.id, column: column ?? null })}
+              onShowGlossary={(column) => {
+                setGlossaryAt({ id: selectedTable.id, column: column ?? null });
+                setPage('glossary');
+              }}
               onShowDdl={selectedTable.proposed ? () => setDialog({ type: 'ddl', only: [selectedTable.id], title: `DDL for ${selectedTable.name}` }) : null}
               onCreateCodeSet={refdataAvailable ? (column) => setDialog({ type: 'codeSet', table: selectedTable, column }) : null}
               onMapCodes={refdataAvailable ? (column) => setDialog({ type: 'mapping', table: selectedTable, column }) : null}
@@ -2328,32 +2365,6 @@ export default function App() {
         </main>
       </div>
 
-      {dialog?.type === 'glossary' && tablesById.get(dialog.id) && (() => {
-        const t = tablesById.get(dialog.id);
-        const editable = Boolean(scope && !t.external);
-        return (
-          <GlossaryDialog
-            table={t}
-            label={t.label ?? t.name}
-            glossary={proposal.glossary ?? {}}
-            meta={metaOf(t)}
-            derivations={proposal.derivations?.[t.id] ?? {}}
-            relationships={view?.relationships ?? []}
-            labelOf={(id) => tablesById.get(id)?.label ?? tablesById.get(id)?.name ?? id}
-            initialColumn={dialog.column}
-            onEntityChange={
-              editable
-                ? (patch) => {
-                    if ('authoritativeSource' in patch) editProposal({ ...proposal, glossary: setGlossaryEntity(proposal.glossary, t.id, patch) });
-                    else setEntityMeta(t.id, patch);
-                  }
-                : null
-            }
-            onAttributeChange={editable ? (column, patch) => editProposal(setAttributeGlossary(proposal, scope, t.id, column, patch)) : null}
-            onClose={() => setDialog(null)}
-          />
-        );
-      })()}
       {dialog?.type === 'codeSet' && (
         <CodeSetDialog
           source={source}
