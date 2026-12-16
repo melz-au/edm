@@ -670,7 +670,7 @@ export default function GlossaryPage({
           <button type="button" className="gp-ghost" onClick={() => onShowOnDiagram(table.id)}>Show on diagram</button>
           <button type="button" className="gp-ghost" onClick={() => download(`${table.name}_glossary.csv`, glossaryCsv(label, entry))}>Export CSV</button>
         </div>
-        <div className="gp-page">
+        <div className="gp-page gp-page--wide gp-head">
           <div className="gp-page__icon" aria-hidden="true">{table.proposed ? '✦' : '▦'}</div>
           {(() => {
             // The title renames what it shows: the table (a proposed entity's) in the physical

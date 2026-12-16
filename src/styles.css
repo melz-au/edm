@@ -987,6 +987,8 @@ input.invalid { border-color: #f04438 !important; background: #fffbfa; }
 .gp-badge { font-size: 12px; color: var(--n-muted); padding: 2px 8px; }
 .gp-page { max-width: 820px; margin: 0 auto; padding: 24px 56px 16px; }
 .gp-page--wide { max-width: 1180px; }
+/* An entity's header lines up with its attributes table; its text keeps a readable width. */
+.gp-head .gp-props, .gp-head .gp-body, .gp-head .gp-callout { max-width: 708px; }
 .gp-page__icon { font-size: 40px; line-height: 1; margin: 18px 0 8px; color: var(--n-muted); }
 .gp-title { font-size: 36px; line-height: 1.2; font-weight: 700; margin: 0 0 4px; letter-spacing: -0.01em; word-break: break-word; }
 .gp-title--peek { font-size: 28px; }
