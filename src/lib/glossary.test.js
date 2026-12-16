@@ -50,7 +50,7 @@ test('a glossary entry: set values win, the rest is taken or inferred from the m
   assert.deepEqual(f('total_amount').definition, { value: 'Order total incl. tax', from: 'model' });
   assert.deepEqual(f('customer_id').lookupTable, { value: 'customers', from: 'inferred' });
   assert.deepEqual(f('customer_id').derivationType, { value: 'Lookup', from: 'inferred' });
-  assert.deepEqual(f('net_amount').derivationType, { value: 'Derived', from: 'inferred' });
+  assert.deepEqual(f('net_amount').derivationType, { value: 'Derived - Filtered Subtype', from: 'inferred' });
   assert.deepEqual(f('net_amount').derivationRule, { value: 'total_amount - tax', from: 'set' });
   assert.deepEqual(f('net_amount').sourceAttribute, { value: 'orders.total_amount', from: 'model' });
   assert.deepEqual(f('order_id').derivationType, { value: 'Direct Mapping', from: 'inferred' });
@@ -86,7 +86,7 @@ test('in a data model: saved, kept through renames, removals and moves; proposed
   // The definition of a proposed column is its comment; the rule is the derivation's.
   assert.equal(p.tables[0].columns[0].comment, 'Order number');
   assert.equal(p.derivations[id].net.rule, 'gross - tax - discount');
-  assert.deepEqual(p.glossary[id].columns, { id: { sourceAttribute: 'VBAK.VBELN' }, net: { derivationType: 'Derived' } });
+  assert.deepEqual(p.glossary[id].columns, { id: { sourceAttribute: 'VBAK.VBELN' }, net: { derivationType: 'Derived - Filtered Subtype' } });
   // Clearing a derived column's rule in the glossary leaves the derivation alone.
   assert.equal(setAttributeGlossary(p, scope, id, 'net', { derivationRule: '' }).derivations[id].net.rule, 'gross - tax - discount');
 
@@ -101,7 +101,8 @@ test('in a data model: saved, kept through renames, removals and moves; proposed
   assert.ok(retargetContent(p, scope, 'main.gold').glossary['main.gold.orders']);
 });
 
-test('an old "Direct" derivation type reads as "Direct Mapping"', () => {
+test('renamed derivation types saved under their old names read as the new ones', () => {
   assert.deepEqual(cleanAttribute({ derivationType: 'Direct' }), { derivationType: 'Direct Mapping' });
-  assert.deepEqual(cleanAttribute({ derivationType: 'Derived' }), { derivationType: 'Derived' });
+  assert.deepEqual(cleanAttribute({ derivationType: 'Derived' }), { derivationType: 'Derived - Filtered Subtype' });
+  assert.deepEqual(cleanAttribute({ derivationType: 'Lookup' }), { derivationType: 'Lookup' });
 });
