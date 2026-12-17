@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   CONCEPT_HEIGHT, CONCEPT_WIDTH, NODE_WIDTH, TABLE_HANDLE_BOTTOM, TABLE_HANDLE_IN, TABLE_HANDLE_OUT, TABLE_HANDLE_TOP,
-  buildGraph, connectedComponents, diagramStats, lineageHandles, nodeHeight, shelfPack, sideHandles, straightenSnap, tidyLayout,
+  buildGraph, connectedComponents, diagramStats, lineageHandles, nodeHeight, shelfPack, sideHandles, straightenSnap, tidyGroup, tidyLayout,
 } from './layout.js';
 import { deriveView } from './modelLevels.js';
 import { demoModel } from '../../server/model.js';
@@ -221,4 +221,61 @@ test('straightenSnap lines up the nearest line on each axis', () => {
   assert.deepEqual(straightenSnap(pairs), { dx: 30, dy: -5 });
   // Too far to snap: stays put.
   assert.deepEqual(straightenSnap([{ side: 'right', mine: { x: 0, y: 0 }, other: { x: 300, y: 200 } }]), { dx: 0, dy: 0 });
+});
+
+test('tidyGroup lays a messy group out compactly where it is, without crossings or overlaps', () => {
+  const names = ['hub', 'a', 'b', 'c', 'd', 'out'];
+  const rel = (from, to) => ({ from: { table: `s.${from}`, column: 'c1' }, to: { table: `s.${to}`, column: 'c0' } });
+  const model = { tables: names.map((n) => table(n)), relationships: [rel('a', 'hub'), rel('b', 'hub'), rel('c', 'hub'), rel('d', 'hub'), rel('a', 'b'), rel('hub', 'out')] };
+  // Scattered far apart, lines crossing; `out` sits outside the group to the right.
+  const current = {
+    's.hub': { x: 1200, y: 900 }, 's.a': { x: 1900, y: 100 }, 's.b': { x: 100, y: 1400 }, 's.c': { x: 1900, y: 1500 }, 's.d': { x: 300, y: 200 },
+    's.out': { x: 2600, y: 700 },
+  };
+  const members = ['s.hub', 's.a', 's.b', 's.c', 's.d'];
+  const r = tidyGroup(model, members, { current });
+  assert.deepEqual(Object.keys(r.positions).sort(), [...members].sort(), 'only the group moves');
+  assert.equal(r.after.crossings, 0);
+  assert.equal(r.after.throughTables, 0);
+  assert.ok(r.after.length < r.before.length);
+  const h = nodeHeight(4);
+  const nodes = members.map((id) => ({ position: r.positions[id] }));
+  assert.ok(!overlaps(nodes, () => NODE_WIDTH + 20, () => h + 20), 'tables keep room between them for line labels');
+  const size = bounds(nodes, () => ({ width: NODE_WIDTH, height: h }));
+  assert.ok(size.width * size.height < 2000 * 1500 / 4, `much smaller than before (${size.width}×${size.height})`);
+  // The group stays where it was: its top-left corner doesn't move.
+  assert.equal(Math.min(...nodes.map((n) => n.position.x)), 100);
+  assert.equal(Math.min(...nodes.map((n) => n.position.y)), 100);
+  // The table linked to `out` is on the side facing it.
+  assert.ok(r.positions['s.hub'].x >= Math.max(...members.map((id) => r.positions[id].x)) - NODE_WIDTH);
+  // Tidy again: already as tidy as it gets.
+  const again = tidyGroup(model, members, { current: { ...current, ...r.positions } });
+  assert.equal(again.unchanged, true);
+});
+
+test('tidyGroup packs unlinked tables into a compact grid clear of their neighbours', () => {
+  const names = ['t0', 't1', 't2', 't3', 't4', 't5', 'neighbour'];
+  const model = { tables: names.map((n) => table(n, 3)), relationships: [] };
+  const current = Object.fromEntries(names.slice(0, 6).map((n, i) => [`s.${n}`, { x: i * 600, y: 0 }]));
+  current['s.neighbour'] = { x: 0, y: 260 };
+  const members = names.slice(0, 6).map((n) => `s.${n}`);
+  const r = tidyGroup(model, members, { current });
+  const h = nodeHeight(3);
+  const nodes = members.map((id) => ({ position: r.positions[id] }));
+  const size = bounds(nodes, () => ({ width: NODE_WIDTH, height: h }));
+  assert.ok(size.width < 3000, `narrower than a 3,200px row (${size.width})`);
+  const neighbour = { position: current['s.neighbour'] };
+  assert.ok(!overlaps([...nodes, neighbour], () => NODE_WIDTH, () => h), 'clear of the neighbour');
+  assert.equal(tidyGroup(model, ['s.t0'], { current }), null);
+  assert.equal(tidyGroup(model, ['s.t0', 's.missing'], { current }), null);
+});
+
+test('tidyGroup works on the conceptual view', () => {
+  const view = deriveView(demoModel(), 'conceptual');
+  const members = view.tables.slice(0, 4).map((t) => t.id);
+  const current = Object.fromEntries(view.tables.map((t, i) => [t.id, { x: (i % 3) * 700, y: Math.floor(i / 3) * 500 }]));
+  const r = tidyGroup(view, members, { current });
+  const nodes = members.map((id) => ({ position: r.positions[id] }));
+  assert.ok(!overlaps(nodes, () => CONCEPT_WIDTH, () => CONCEPT_HEIGHT));
+  assert.ok(r.after.crossings <= r.before.crossings);
 });

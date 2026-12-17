@@ -3,7 +3,7 @@ import { useEscape } from '../lib/escape.js';
 import { GROUP_COLORS } from '../lib/proposals.js';
 
 /** Renames, recolours or removes a group (its tables stay on the diagram). */
-export default function GroupEditor({ group, position, onChange, onUngroup, onClose }) {
+export default function GroupEditor({ group, position, onChange, onUngroup, onTidy, tidying, onClose }) {
   const [name, setName] = useState(group.name);
   useEffect(() => setName(group.name), [group.id, group.name]);
   useEscape(onClose);
@@ -44,6 +44,16 @@ export default function GroupEditor({ group, position, onChange, onUngroup, onCl
           Ungroup
         </button>
         <span className="grow" />
+        {onTidy && (
+          <button
+            className="btn small"
+            onClick={() => (commit(), onTidy())}
+            disabled={tidying || group.members.length < 2}
+            title="Lay its tables out close together, with the fewest crossing lines and lines over tables, in the least space"
+          >
+            ✦ Tidy group
+          </button>
+        )}
         <button className="btn small primary" onClick={() => (commit(), onClose())}>Done</button>
       </div>
       <p className="muted small">Drag the group's header to move its tables. Add or take out tables in a table's details panel.</p>

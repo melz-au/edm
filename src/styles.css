@@ -814,6 +814,12 @@ input.invalid { border-color: #f04438 !important; background: #fffbfa; }
 }
 .erd-group__header:active { cursor: grabbing; }
 .erd-group__count { font-weight: 400; opacity: 0.7; }
+.erd-group__tidy {
+  margin-left: auto; border: 0; background: none; color: var(--group); font: inherit; font-size: 11.5px; font-weight: 500;
+  padding: 1px 6px; border-radius: 4px; cursor: pointer; opacity: 0; transition: opacity 0.12s;
+}
+.erd-group__header:hover .erd-group__tidy, .erd-group__tidy:focus-visible { opacity: 1; }
+.erd-group__tidy:hover { background: var(--group-bg); filter: brightness(0.9); }
 .color-slate { --group: #667085; --group-bg: rgba(102, 112, 133, 0.07); }
 .color-blue { --group: #2e6ad1; --group-bg: rgba(46, 106, 209, 0.07); }
 .color-green { --group: #2f8a4c; --group-bg: rgba(47, 138, 76, 0.08); }

@@ -35,7 +35,7 @@ import Approvals from './pages/Approvals.jsx';
 import Writeback from './pages/Writeback.jsx';
 import UploadCsv from './pages/UploadCsv.jsx';
 import { api, sourceTableName } from './lib/api.js';
-import { CONCEPT_HEIGHT, CONCEPT_WIDTH, NODE_WIDTH, buildGraph, lineageHandles, nodeHeight, sideHandles, straightenSnap, tidyLayout, visibleColumns } from './lib/layout.js';
+import { CONCEPT_HEIGHT, CONCEPT_WIDTH, NODE_WIDTH, buildGraph, lineageHandles, nodeHeight, sideHandles, straightenSnap, tidyGroup, tidyLayout, visibleColumns } from './lib/layout.js';
 import { LEVELS, deriveView } from './lib/modelLevels.js';
 import { applyStarFix, checkStarSchema, roleSuggestions, starTemplate, surrogateOf } from './lib/star.js';
 import {
@@ -337,7 +337,8 @@ export default function App() {
     setEditing(null);
     setMenu(null);
     setRelEdit(null);
-    nextPositions.current = null;
+    nextPositions.current = { fresh: true };
+    hiddenPositions.current = {};
   }, [source, scope]);
 
   // A saved model chosen from the list of all models opens once its schema is on the canvas.
@@ -402,7 +403,8 @@ export default function App() {
       // Already blank: start over.
       setProposal(emptyProposal());
       setSelectedId(null);
-      nextPositions.current = null;
+      nextPositions.current = { fresh: true };
+      hiddenPositions.current = {};
     } else {
       setCanvas({ source: 'blank', catalog: '', schema: '' });
     }
@@ -531,8 +533,22 @@ export default function App() {
       columnMode,
       viewport: box && { width: box.width, height: box.height },
     });
-    const known = nextPositions.current;
+    let known = nextPositions.current;
     nextPositions.current = null;
+    if (known?.fresh) known = null;
+    else if (!known) {
+      // A redraw nobody placed (another model level, columns shown, inferred
+      // relationships, the schema reloaded): tables already on the canvas stay
+      // where the user put them, and the view doesn't move. Tables the new view
+      // hides keep their place for when they come back.
+      const live = new Set(rf.getNodes().filter((n) => !isGroupNode(n)).map((n) => n.id));
+      if (graph.nodes.some((n) => live.has(n.id))) {
+        const ids = new Set((merged.model?.tables ?? []).map((t) => t.id));
+        const positions = Object.fromEntries(Object.entries(currentPositions()).filter(([id]) => ids.has(id)));
+        hiddenPositions.current = positions;
+        known = { positions, keepViewport: true };
+      }
+    }
     // Tables stay selected when the diagram is laid out again.
     const selected = new Set(rf.getNodes().filter((n) => n.selected).map((n) => n.id));
     const placed = known ? placeNodes(graph.nodes, known.positions) : graph.nodes;
@@ -545,10 +561,11 @@ export default function App() {
         requestAnimationFrame(() => rf.fitView({ nodes: fitTo, padding: 0.2, duration: 400, maxZoom: 1.2 })),
       );
     } else if (!known?.keepViewport) requestAnimationFrame(() => rf.fitView({ padding: 0.06, duration: 300 }));
-  }, [view, columnMode, rf, setNodes]);
+  }, [view, columnMode, rf, setNodes, merged]);
 
   const autoLayout = () => {
-    nextPositions.current = null;
+    nextPositions.current = { fresh: true };
+    hiddenPositions.current = {};
     layout();
     if (savedModel || proposal.tables.length) {
       setDirty(true);
@@ -559,6 +576,74 @@ export default function App() {
   // Tidy up: searches many arrangements for the one with the fewest crossing
   // lines (and lines over other tables), keeping user-defined groups together.
   const [tidying, setTidying] = useState(false);
+  // Lineage lines are laid out by too while they're shown.
+  const lineageLinks = () =>
+    showLineage || lineageFocus
+      ? Object.entries(proposal.derivations ?? {}).flatMap(([table, cols]) =>
+          Object.values(cols).flatMap((d) => d.sources.map((src) => ({ from: src.table, to: table }))),
+        )
+      : [];
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const lineSummary = (stats) =>
+    `${plural(stats.crossings, 'line crossing')}${stats.throughTables ? `, ${plural(stats.throughTables, 'line')} over other tables` : ''}`;
+  /** Puts tables back where they were (an Undo for tidying). */
+  const restorePositions = (before, changed) => {
+    nextPositions.current = { positions: before, keepViewport: true };
+    layout();
+    if (changed) {
+      setDirty(true);
+      setRevision((r) => r + 1);
+    }
+    setNotice('Restored the previous arrangement.');
+  };
+
+  // Tidies one group where it is: its tables close together, with the fewest
+  // crossing lines and lines over tables, in the least space.
+  const tidyGroupTables = (groupId) => {
+    const group = (proposal.groups ?? []).find((g) => g.id === groupId);
+    if (!group || !view || tidying) return;
+    setGroupEdit(null);
+    setTidying(true);
+    setNotice(`Tidying ${group.name}…`);
+    setTimeout(() => {
+      try {
+        const before = currentPositions();
+        const result = tidyGroup(view, group.members, { columnMode, current: before, links: lineageLinks() });
+        if (!result) {
+          setNotice(`${group.name} needs at least two tables on the diagram to tidy.`);
+          return;
+        }
+        if (result.unchanged) {
+          setNotice(`${group.name} is already as tidy as it gets: ${lineSummary(result.after)}.`);
+          return;
+        }
+        nextPositions.current = { positions: { ...before, ...result.positions }, keepViewport: true };
+        layout();
+        setDirty(true);
+        setRevision((r) => r + 1);
+        setNotice(
+          <>
+            Tidied {group.name}: {lineSummary(result.after)} (was {lineSummary(result.before)}).{' '}
+            <button
+              className="link"
+              onClick={(e) => {
+                e.stopPropagation();
+                restorePositions(before, true);
+              }}
+            >
+              Undo
+            </button>
+          </>,
+        );
+      } catch (err) {
+        setNotice(`Couldn't tidy ${group.name}: ${err.message}`);
+      } finally {
+        setTidying(false);
+      }
+    }, 30);
+  };
+  const tidyGroupRef = useRef(null);
+  tidyGroupRef.current = tidyGroupTables;
   const tidyUp = () => {
     if (!view?.tables.length || tidying) return;
     setTidying(true);
@@ -568,13 +653,7 @@ export default function App() {
       try {
         const box = canvasRef.current?.getBoundingClientRect();
         const before = currentPositions();
-        // Lineage lines are laid out by too while they're shown.
-        const links =
-          showLineage || lineageFocus
-            ? Object.entries(proposal.derivations ?? {}).flatMap(([table, cols]) =>
-                Object.values(cols).flatMap((d) => d.sources.map((src) => ({ from: src.table, to: table }))),
-              )
-            : [];
+        const links = lineageLinks();
         const result = tidyLayout(view, {
           columnMode,
           viewport: box && { width: box.width, height: box.height },
@@ -623,7 +702,13 @@ export default function App() {
     }, 30);
   };
 
-  const currentPositions = () => Object.fromEntries(rf.getNodes().filter((n) => !isGroupNode(n)).map((n) => [n.id, { ...n.position }]));
+  // Tables the current level hides (junction tables in the conceptual view) keep
+  // their last position, so they come back where they were and are saved there.
+  const hiddenPositions = useRef({});
+  const currentPositions = () => ({
+    ...hiddenPositions.current,
+    ...Object.fromEntries(rf.getNodes().filter((n) => !isGroupNode(n)).map((n) => [n.id, { ...n.position }])),
+  });
   // Removed tables keep their last position, so they come back where they were.
   const removedPositions = () =>
     Object.fromEntries((proposal.excluded ?? []).filter((id) => proposal.positions?.[id]).map((id) => [id, proposal.positions[id]]));
@@ -860,6 +945,7 @@ export default function App() {
   const openModel = (row) => {
     setEditing(null);
     nextPositions.current = { positions: row.content.positions ?? {} };
+    hiddenPositions.current = { ...(row.content.positions ?? {}) };
     setProposal(validateProposal(row.content));
     setSavedModel(row);
     setDirty(false);
@@ -869,6 +955,7 @@ export default function App() {
   const restoreVersion = (v) => {
     setEditing(null);
     nextPositions.current = { positions: v.content.positions ?? {} };
+    hiddenPositions.current = { ...(v.content.positions ?? {}) };
     setProposal(validateProposal(v.content));
     setDirty(true);
     setNotice(`Restored version ${v.version} of ${v.name}. Save to make it the current version.`);
@@ -911,6 +998,7 @@ export default function App() {
     }
     setEditing(null);
     nextPositions.current = { positions: content.positions };
+    hiddenPositions.current = { ...(content.positions ?? {}) };
     setProposal(content);
     setSavedModel(null);
     setDirty(true);
@@ -927,7 +1015,8 @@ export default function App() {
 
   const closeModel = () => {
     setEditing(null);
-    nextPositions.current = null;
+    nextPositions.current = { fresh: true };
+    hiddenPositions.current = {};
     setProposal(emptyProposal());
     setSavedModel(null);
     setDirty(false);
@@ -1483,7 +1572,7 @@ export default function App() {
         selectable: false,
         connectable: false,
         dragHandle: '.erd-group__header',
-        data: { group: g, count: members.length, width: x1 - x0, height: y1 - y0, onEdit: (e) => openGroupRef.current(g.id, e) },
+        data: { group: g, count: members.length, width: x1 - x0, height: y1 - y0, onEdit: (e) => openGroupRef.current(g.id, e), onTidy: () => tidyGroupRef.current(g.id) },
       });
     }
     groupBoxes.current = new Map(groupNodes.map((n) => [n.id, n.position]));
@@ -1744,13 +1833,21 @@ export default function App() {
             <label className="label">Model</label>
             <div className="segmented">
               {LEVELS.map((l) => (
-                <button key={l.id} className={level === l.id ? 'active' : ''} onClick={() => setLevel(l.id)}>
+                <button
+                  key={l.id}
+                  className={level === l.id ? 'active' : ''}
+                  onClick={() => setLevel(l.id)}
+                >
                   {l.label}
                 </button>
               ))}
             </div>
             <label className="check">
-              <input type="checkbox" checked={infer} onChange={(e) => setInfer(e.target.checked)} />
+              <input
+                type="checkbox"
+                checked={infer}
+                onChange={(e) => setInfer(e.target.checked)}
+              />
               Infer relationships from column names
             </label>
             <label className="label" htmlFor="columns">{physical ? 'Columns' : 'Attributes'}</label>
@@ -2325,6 +2422,8 @@ export default function App() {
               group={proposal.groups.find((g) => g.id === groupEdit.id)}
               position={groupEdit}
               onChange={(patch) => editProposal(updateGroup(proposal, groupEdit.id, patch))}
+              onTidy={() => tidyGroupTables(groupEdit.id)}
+              tidying={tidying}
               onUngroup={() => {
                 editProposal(deleteGroup(proposal, groupEdit.id));
                 setGroupEdit(null);
