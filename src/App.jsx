@@ -60,6 +60,7 @@ import {
   setColumnType,
   renameColumn,
   renameEntity,
+  LAYOUT_LEVELS,
   removeEntity,
   excludeTable,
   includeTable,
@@ -339,6 +340,7 @@ export default function App() {
     setRelEdit(null);
     nextPositions.current = { fresh: true };
     hiddenPositions.current = {};
+    forgetLayouts();
   }, [source, scope]);
 
   // A saved model chosen from the list of all models opens once its schema is on the canvas.
@@ -405,6 +407,7 @@ export default function App() {
       setSelectedId(null);
       nextPositions.current = { fresh: true };
       hiddenPositions.current = {};
+      forgetLayouts();
     } else {
       setCanvas({ source: 'blank', catalog: '', schema: '' });
     }
@@ -564,6 +567,7 @@ export default function App() {
   }, [view, columnMode, rf, setNodes, merged]);
 
   const autoLayout = () => {
+    ownLayoutFor(level);
     nextPositions.current = { fresh: true };
     hiddenPositions.current = {};
     layout();
@@ -602,6 +606,7 @@ export default function App() {
   const tidyGroupTables = (groupId) => {
     const group = (proposal.groups ?? []).find((g) => g.id === groupId);
     if (!group || !view || tidying) return;
+    ownLayoutFor(level);
     setGroupEdit(null);
     setTidying(true);
     setNotice(`Tidying ${group.name}…`);
@@ -646,6 +651,7 @@ export default function App() {
   tidyGroupRef.current = tidyGroupTables;
   const tidyUp = () => {
     if (!view?.tables.length || tidying) return;
+    ownLayoutFor(level);
     setTidying(true);
     setNotice('Tidying up…');
     // Let the notice paint before the search, which can take a second or so.
@@ -709,12 +715,97 @@ export default function App() {
     ...hiddenPositions.current,
     ...Object.fromEntries(rf.getNodes().filter((n) => !isGroupNode(n)).map((n) => [n.id, { ...n.position }])),
   });
+
+  // Each model level can have its own layout. The physical layout is the base;
+  // the logical and conceptual views use it until tables are arranged in them
+  // (moved, tidied or laid out again), which gives that view a layout of its own.
+  // The tables on screen are the current level's layout; the others are kept here.
+  const physicalLayout = useRef(null); // { [id]: { x, y } } while a level with its own layout is on screen
+  const levelLayouts = useRef({}); // { logical?, conceptual? }: levels with their own layout
+  const [, setLayoutOwners] = useState(0); // redraws when a level gets or loses its own layout
+  const hasOwnLayout = (lvl) => LAYOUT_LEVELS.includes(lvl) && Boolean(levelLayouts.current[lvl]);
+  /** Every layout as it is now: { physical, own: { [level]: positions } }. */
+  const layoutsNow = () => {
+    const live = currentPositions();
+    const own = { ...levelLayouts.current };
+    if (hasOwnLayout(level)) own[level] = live;
+    return { physical: hasOwnLayout(level) ? physicalLayout.current ?? {} : live, own };
+  };
+  /** Positions for a level: its own layout over the physical one (for tables it hasn't placed). */
+  const layoutFor = (lvl, { physical, own }) => (own[lvl] ? { ...physical, ...own[lvl] } : physical);
+  /** Before the tables move in a level, gives it its own layout (the physical one stays as it was). */
+  const ownLayoutFor = (lvl) => {
+    if (!LAYOUT_LEVELS.includes(lvl) || hasOwnLayout(lvl)) return;
+    const live = currentPositions();
+    physicalLayout.current = live;
+    levelLayouts.current = { ...levelLayouts.current, [lvl]: live };
+    setLayoutOwners((n) => n + 1);
+  };
+  const forgetLayouts = () => {
+    physicalLayout.current = null;
+    levelLayouts.current = {};
+    setLayoutOwners((n) => n + 1);
+  };
+  /** Shows another model level in its own layout, keeping the one on screen. */
+  const switchLevel = (next) => {
+    if (next === level) return;
+    const now = layoutsNow();
+    physicalLayout.current = now.physical;
+    levelLayouts.current = now.own;
+    if (rf.getNodes().length) {
+      const positions = layoutFor(next, now);
+      hiddenPositions.current = positions;
+      nextPositions.current = { positions, keepViewport: true };
+    }
+    setLevel(next);
+  };
+  /** The logical or conceptual view on screen goes back to the physical layout. */
+  const usePhysicalLayout = () => {
+    if (!hasOwnLayout(level)) return;
+    const { physical } = layoutsNow();
+    const { [level]: _dropped, ...rest } = levelLayouts.current;
+    levelLayouts.current = rest;
+    physicalLayout.current = null;
+    hiddenPositions.current = physical;
+    nextPositions.current = { positions: physical, keepViewport: true };
+    layout();
+    setDirty(true);
+    setRevision((r) => r + 1);
+    setLayoutOwners((n) => n + 1);
+  };
+  /** Loads a saved model's layouts and shows the level on screen in its own. */
+  const loadLayouts = (content) => {
+    const physical = content.positions ?? {};
+    const own = Object.fromEntries(LAYOUT_LEVELS.filter((l) => content.levelPositions?.[l]).map((l) => [l, content.levelPositions[l]]));
+    levelLayouts.current = own;
+    physicalLayout.current = physical;
+    const positions = layoutFor(level, { physical, own });
+    hiddenPositions.current = { ...positions };
+    nextPositions.current = { positions };
+  };
+  /** What's saved: the physical layout as `positions`, the others as `levelPositions`. */
+  const savedLayouts = () => {
+    const { physical, own } = layoutsNow();
+    return { positions: { ...removedPositions(), ...physical }, levelPositions: own };
+  };
+  /** Keeps every level's layout in step with a renamed entity (a new table id). */
+  const renameInLayouts = (from, to) => {
+    if (from === to) return;
+    const move = (positions) => {
+      if (!positions?.[from]) return positions;
+      const { [from]: p, ...rest } = positions;
+      return { ...rest, [to]: p };
+    };
+    physicalLayout.current = move(physicalLayout.current);
+    levelLayouts.current = Object.fromEntries(Object.entries(levelLayouts.current).map(([l, p]) => [l, move(p)]));
+    hiddenPositions.current = move(hiddenPositions.current) ?? {};
+  };
   // Removed tables keep their last position, so they come back where they were.
   const removedPositions = () =>
     Object.fromEntries((proposal.excluded ?? []).filter((id) => proposal.positions?.[id]).map((id) => [id, proposal.positions[id]]));
   const modelContent = () => ({
     tables: proposal.tables,
-    positions: { ...removedPositions(), ...currentPositions() },
+    ...savedLayouts(),
     excluded: proposal.excluded ?? [],
     included: proposal.included ?? [],
     meta: proposal.meta ?? {},
@@ -794,6 +885,7 @@ export default function App() {
       const oldId = proposedTableId(scope, previous);
       positions[id] = positions[oldId];
       delete positions[oldId];
+      renameInLayouts(oldId, id);
     }
     editProposal(next, positions);
     setEditing(null);
@@ -944,8 +1036,7 @@ export default function App() {
 
   const openModel = (row) => {
     setEditing(null);
-    nextPositions.current = { positions: row.content.positions ?? {} };
-    hiddenPositions.current = { ...(row.content.positions ?? {}) };
+    loadLayouts(row.content);
     setProposal(validateProposal(row.content));
     setSavedModel(row);
     setDirty(false);
@@ -954,8 +1045,7 @@ export default function App() {
 
   const restoreVersion = (v) => {
     setEditing(null);
-    nextPositions.current = { positions: v.content.positions ?? {} };
-    hiddenPositions.current = { ...(v.content.positions ?? {}) };
+    loadLayouts(v.content);
     setProposal(validateProposal(v.content));
     setDirty(true);
     setNotice(`Restored version ${v.version} of ${v.name}. Save to make it the current version.`);
@@ -997,8 +1087,7 @@ export default function App() {
       };
     }
     setEditing(null);
-    nextPositions.current = { positions: content.positions };
-    hiddenPositions.current = { ...(content.positions ?? {}) };
+    loadLayouts(content);
     setProposal(content);
     setSavedModel(null);
     setDirty(true);
@@ -1017,6 +1106,7 @@ export default function App() {
     setEditing(null);
     nextPositions.current = { fresh: true };
     hiddenPositions.current = {};
+    forgetLayouts();
     setProposal(emptyProposal());
     setSavedModel(null);
     setDirty(false);
@@ -1209,6 +1299,8 @@ export default function App() {
   };
 
   const onNodesChangeWithGroups = (input) => {
+    // Moving tables in the logical or conceptual view gives that view its own layout.
+    if (input.some((c) => c.type === 'position' && c.dragging)) ownLayoutFor(level);
     const changes = shiftHeld.current && lineStyle === 'smoothstep' ? straighten(input) : input;
     const rest = [];
     for (const c of changes) {
@@ -1698,6 +1790,7 @@ export default function App() {
               positions[newId] = positions[id];
               delete positions[id];
             }
+            renameInLayouts(id, newId);
             editProposal(next, positions);
             if (selectedId === id) setSelectedId(newId);
             setGlossaryAt((at) => (at.id === id ? { ...at, id: newId } : at));
@@ -1836,12 +1929,26 @@ export default function App() {
                 <button
                   key={l.id}
                   className={level === l.id ? 'active' : ''}
-                  onClick={() => setLevel(l.id)}
+                  onClick={() => switchLevel(l.id)}
                 >
                   {l.label}
                 </button>
               ))}
             </div>
+            {level !== 'physical' && (
+              <p className="muted small level-layout">
+                {hasOwnLayout(level) ? (
+                  <>
+                    This view has its own layout.{' '}
+                    <button className="link" onClick={usePhysicalLayout} title="Lay this view out like the physical view again">
+                      Use the physical layout
+                    </button>
+                  </>
+                ) : (
+                  'Uses the physical layout. Moving or tidying tables here gives this view its own.'
+                )}
+              </p>
+            )}
             <label className="check">
               <input
                 type="checkbox"

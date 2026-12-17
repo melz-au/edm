@@ -42,12 +42,21 @@ configuration.
     (whose primary key is made up of foreign keys to exactly two other tables)
     collapse into many-to-many relationships.
 
-  Switching level keeps your layout: tables stay where you put them and the
+  **Each level can have its own layout.** The physical layout is the base.
+  The logical and conceptual views use it until you arrange tables in them:
+  moving a table, **Tidy up diagram**, tidying a group or re-layout (⟲). From
+  then on that view has its own layout. Tidying or moving tables there leaves
+  the other views as they were, and changes in the physical view no longer
+  reach it. Under the level buttons, a line says which layout the view uses.
+  **Use the physical layout** puts a view back on the physical one. Each view's
+  own layout is saved and exported with the data model.
+
+  Switching level keeps every layout: tables stay where you put them and the
   view doesn't move. The same goes for changing the columns shown, turning
   inferred relationships on or off, and the schema reloading. A junction table
   hidden in the conceptual view comes back in its place, and is saved there.
-  Only the re-layout button (⟲), closing the model, starting a blank one or
-  opening another schema lay the tables out afresh.
+  Only re-layout (⟲, for the view on screen), closing the model, starting a
+  blank one or opening another schema lay the tables out afresh.
 - A composite primary key's columns are numbered **PK1**, **PK2**… in the
   order the key is declared (column order when the source doesn't say); a
   single-column key is just **PK**.
@@ -238,9 +247,15 @@ You can design new tables on top of a schema's ERD and save the result as a
    stores a new version. Dragging tables or re-running the layout counts as a
    change.
 
-   **Rename** (in the Data model panel's links, once a model is saved) changes
-   its name and description. It keeps the last saved content, so unsaved edits
-   on the diagram stay unsaved, and it is recorded as a new version.
+   **Renaming a model:** click the open model's name in the Data model panel
+   to rename it in place (Enter keeps it, Esc cancels). **Rename** in the
+   panel's links changes the name and description together.
+   - Only the name and description change: there's no new version or History
+     entry, and unsaved edits on the diagram stay unsaved.
+   - A rename doesn't conflict with saves others have made since you opened
+     the model. Your next save still checks for them.
+   - Names are unique per schema (and among blank models). A taken name is
+     refused with a message.
 
    **Auto-save** (on by default, under the buttons) saves a saved model about
    two seconds after your last change; the status shows *saving…* and then

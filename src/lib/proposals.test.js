@@ -532,3 +532,19 @@ test('renameColumn carries a column rename to everything that points at it', asy
   assert.throws(() => renameColumn(p, s, 'main.s.customer', 'nope', 'x'), /has no column called nope/);
   assert.equal(renameColumn(p, s, 'main.s.customer', 'id', 'id'), p);
 });
+
+test('levels keep their own layouts through cleaning, renames, removals and retargeting', async () => {
+  const { removeEntity, retargetContent } = await import('./proposals.js');
+  const s = 'main.s';
+  let p = validateProposal({
+    tables: [{ name: 'customer', columns: [{ name: 'id', type: 'BIGINT', pk: true }] }],
+    positions: { 'main.s.customer': { x: 1, y: 2 } },
+    levelPositions: { logical: { 'main.s.customer': { x: 10.6, y: 20 }, bad: { x: 'x' } }, conceptual: null, nonsense: { a: { x: 1, y: 1 } } },
+  });
+  assert.deepEqual(p.levelPositions, { logical: { 'main.s.customer': { x: 11, y: 20 } } });
+  assert.deepEqual(validateProposal({ tables: [] }).levelPositions, {});
+  p = upsertEntity(p, s, { ...p.tables[0], name: 'client' }, 'customer');
+  assert.deepEqual(p.levelPositions, { logical: { 'main.s.client': { x: 11, y: 20 } } });
+  assert.deepEqual(retargetContent(p, 'main.s', 'main.t').levelPositions, { logical: { 'main.t.client': { x: 11, y: 20 } } });
+  assert.deepEqual(removeEntity(p, s, 'client').levelPositions, { logical: {} });
+});

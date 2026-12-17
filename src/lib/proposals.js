@@ -6,7 +6,10 @@
 //   {
 //     tables: [{ name, comment, columns: [{ name, type, nullable, pk, comment,
 //                                           references?: { table, column } }] }],
-//     positions: { [tableId]: { x, y } },
+//     positions: { [tableId]: { x, y } },   the physical view's layout
+//     levelPositions: { logical?, conceptual? }   a model level's own layout
+//              ({ [tableId]: { x, y } }), once tables are arranged in that
+//              level; a level without one uses the physical layout
 //     relationships: [{ id, from: { table, column }, to: { table, column },
 //                       fromEnd, toEnd, phrase }],      drawn on the diagram
 //     cardinality: { [relationshipId]: { fromEnd, toEnd, phrase } },
@@ -73,7 +76,7 @@ export function cardinalityText(fromEnd, toEnd) {
 }
 
 export const emptyProposal = () => ({
-  tables: [], positions: {}, relationships: [], cardinality: {}, star: {}, excluded: [], included: [], meta: {}, anchors: {},
+  tables: [], positions: {}, levelPositions: {}, relationships: [], cardinality: {}, star: {}, excluded: [], included: [], meta: {}, anchors: {},
   groups: [], packages: [], derivations: {}, glossary: {},
 });
 
@@ -162,9 +165,18 @@ export function validateProposal(content) {
     out.push({ name, comment: str(t.comment).slice(0, LIMITS.comment) || null, columns });
   }
 
-  const positions = {};
-  for (const [id, p] of Object.entries(content.positions ?? {})) {
-    if (Number.isFinite(p?.x) && Number.isFinite(p?.y)) positions[id] = { x: Math.round(p.x), y: Math.round(p.y) };
+  const cleanPositions = (raw) => {
+    const out = {};
+    for (const [id, p] of Object.entries(raw && typeof raw === 'object' ? raw : {})) {
+      if (id.length <= 300 && Number.isFinite(p?.x) && Number.isFinite(p?.y)) out[id] = { x: Math.round(p.x), y: Math.round(p.y) };
+    }
+    return out;
+  };
+  const positions = cleanPositions(content.positions);
+  const levelPositions = {};
+  for (const level of LAYOUT_LEVELS) {
+    const own = content.levelPositions?.[level];
+    if (own && typeof own === 'object') levelPositions[level] = cleanPositions(own);
   }
 
   const ends = (e, what) => {
@@ -269,7 +281,26 @@ export function validateProposal(content) {
     }
   }
   const glossary = cleanGlossary(content.glossary);
-  return { tables: out, positions, relationships, cardinality, star, excluded, included, meta, anchors, groups, packages, derivations, glossary };
+  return { tables: out, positions, levelPositions, relationships, cardinality, star, excluded, included, meta, anchors, groups, packages, derivations, glossary };
+}
+
+/** Model levels that can have a layout of their own (physical's is `positions`). */
+export const LAYOUT_LEVELS = ['logical', 'conceptual'];
+
+/** Moves (or with `to` null, drops) a table's place in every level's own layout. */
+export function moveLevelPositions(levelPositions, from, to) {
+  const out = {};
+  for (const [level, positions] of Object.entries(levelPositions ?? {})) {
+    if (!positions?.[from] || from === to) {
+      out[level] = positions;
+      continue;
+    }
+    const next = { ...positions };
+    if (to) next[to] = next[from];
+    delete next[from];
+    out[level] = next;
+  }
+  return out;
 }
 
 /** A derivation trimmed to the limits; null when it has no rule. */
@@ -635,6 +666,7 @@ export function removeEntity(proposal, scope, name, { keepReferences = false } =
     );
   const positions = { ...proposal.positions };
   delete positions[id];
+  const levelPositions = moveLevelPositions(proposal.levelPositions, id, null);
   const relationships = (proposal.relationships ?? []).filter(
     (d) => keepReferences || (d.from.table !== id && d.to.table !== id),
   );
@@ -649,7 +681,7 @@ export function removeEntity(proposal, scope, name, { keepReferences = false } =
   const derivations = { ...(proposal.derivations ?? {}) };
   if (!keepReferences) delete derivations[id];
   const glossary = keepReferences ? proposal.glossary : moveGlossary(proposal.glossary, id, null);
-  return { ...proposal, tables, positions, relationships, cardinality, star, meta, groups, derivations, glossary };
+  return { ...proposal, tables, positions, levelPositions, relationships, cardinality, star, meta, groups, derivations, glossary };
 }
 
 /** Adds or replaces (by its previous name) a proposed entity, renaming references to it. */
@@ -671,6 +703,7 @@ export function upsertEntity(proposal, scope, entity, previousName = null) {
     positions[newId] = positions[oldId];
     delete positions[oldId];
   }
+  const levelPositions = renamed ? moveLevelPositions(proposal.levelPositions, oldId, newId) : proposal.levelPositions;
   // Drawn relationships and overrides on its own foreign keys follow the rename.
   const moveEnd = (e) => (renamed && e.table === oldId ? { ...e, table: newId } : e);
   const relationships = (proposal.relationships ?? []).map((d) => ({ ...d, from: moveEnd(d.from), to: moveEnd(d.to) }));
@@ -690,7 +723,7 @@ export function upsertEntity(proposal, scope, entity, previousName = null) {
   const groups = (proposal.groups ?? []).map((g) => (renamed ? { ...g, members: g.members.map((m) => (m === oldId ? newId : m)) } : g));
   const derivations = renamed ? moveDerivations(proposal.derivations, oldId, newId) : proposal.derivations;
   const glossary = renamed ? moveGlossary(proposal.glossary, oldId, newId) : proposal.glossary;
-  return { ...proposal, tables, positions, relationships, cardinality, star, meta, anchors, groups, derivations, glossary };
+  return { ...proposal, tables, positions, levelPositions, relationships, cardinality, star, meta, anchors, groups, derivations, glossary };
 }
 
 /**
@@ -774,6 +807,7 @@ export function retargetContent(content, fromScope, toScope) {
       columns: (t.columns ?? []).map((c) => (c.references ? { ...c, references: { ...c.references, table: move(c.references.table) } } : c)),
     })),
     positions: moveKeys(content.positions),
+    levelPositions: Object.fromEntries(Object.entries(content.levelPositions ?? {}).map(([level, pos]) => [level, moveKeys(pos)])),
     relationships: (content.relationships ?? []).map((r) => ({ ...r, from: { ...r.from, table: move(r.from?.table) }, to: { ...r.to, table: move(r.to?.table) } })),
     cardinality: moveKeys(content.cardinality),
     star: moveKeys(content.star),

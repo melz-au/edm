@@ -464,6 +464,11 @@ app.put('/api/models/:id', wrap(async (req, res) => {
   res.json(await datamodels.saveModel(modelId(req), req.body ?? {}, currentUser(req)));
 }));
 
+// Renames a model (name and description only): no new version.
+app.patch('/api/models/:id', wrap(async (req, res) => {
+  res.json(await datamodels.renameModel(modelId(req), req.body ?? {}, currentUser(req)));
+}));
+
 app.delete('/api/models/:id', wrap(async (req, res) => {
   await datamodels.deleteModel(modelId(req), currentUser(req));
   res.json({ ok: true });
