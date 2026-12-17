@@ -65,6 +65,7 @@ export const api = {
   model: (id) => get(`models/${id}`),
   createModel: (model) => post('models', model),
   saveModel: (id, model) => request('PUT', `models/${id}`, {}, model),
+  renameModel: (id, { name, description }) => request('PATCH', `models/${id}`, {}, { name, description }),
   deleteModel: (id) => request('DELETE', `models/${id}`),
   modelVersions: (id) => get(`models/${id}/versions`),
   modelVersion: (id, version) => get(`models/${id}/versions/${version}`),

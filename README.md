@@ -247,9 +247,15 @@ You can design new tables on top of a schema's ERD and save the result as a
    stores a new version. Dragging tables or re-running the layout counts as a
    change.
 
-   **Rename** (in the Data model panel's links, once a model is saved) changes
-   its name and description. It keeps the last saved content, so unsaved edits
-   on the diagram stay unsaved, and it is recorded as a new version.
+   **Renaming a model:** click the open model's name in the Data model panel
+   to rename it in place (Enter keeps it, Esc cancels). **Rename** in the
+   panel's links changes the name and description together.
+   - Only the name and description change: there's no new version or History
+     entry, and unsaved edits on the diagram stay unsaved.
+   - A rename doesn't conflict with saves others have made since you opened
+     the model. Your next save still checks for them.
+   - Names are unique per schema (and among blank models). A taken name is
+     refused with a message.
 
    **Auto-save** (on by default, under the buttons) saves a saved model about
    two seconds after your last change; the status shows *saving…* and then

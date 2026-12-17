@@ -173,6 +173,28 @@ export async function saveModel(id, { name, description: desc, content, version,
   });
 }
 
+/**
+ * Renames a model: its name and, when given, its description. Nothing else
+ * changes: no new version or history row, and no conflict with saves made
+ * since it was opened (the content isn't touched).
+ */
+export async function renameModel(id, { name, description: desc } = {}, user) {
+  await ensure();
+  const n = checkName(name);
+  const current = await getModel(id);
+  try {
+    const { rows: [row] } = await lakebase.query(
+      `UPDATE ${S}.data_model SET name = $2, description = $3, updated_by = $4, updated_at = now()
+       WHERE id = $1 RETURNING ${SUMMARY}`,
+      [id, n, desc === undefined ? current.description : description(desc), user],
+    );
+    if (!row) throw fail('Model not found', 404);
+    return row;
+  } catch (err) {
+    throw duplicateName(err, n, current.source_system);
+  }
+}
+
 function saveVersion(db, row, user, autosaved = false) {
   return db.query(
     `INSERT INTO ${S}.data_model_version (model_id, version, name, description, content, saved_by, autosaved)

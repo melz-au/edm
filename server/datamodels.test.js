@@ -231,3 +231,29 @@ test('generated star schema DDL runs: identity surrogate keys, business keys, fa
     await lakebase.query(`DROP SCHEMA IF EXISTS ${STAR} CASCADE`);
   }
 });
+
+test('renaming a model changes only its name and description', { skip: !enabled }, async () => {
+  const m = await datamodels.createModel({ name: 'Before', description: 'Kept', source: 'lakebase', scope: 'maximo', content: content(1) }, 'a@x.com');
+  await datamodels.createModel({ name: 'Taken', source: 'lakebase', scope: 'maximo', content: content(0) }, 'a@x.com');
+  // Someone saves after this person opened version 1.
+  await datamodels.saveModel(m.id, { name: 'Before', description: 'Kept', content: content(2), version: 1 }, 'b@x.com');
+
+  const renamed = await datamodels.renameModel(m.id, { name: '  After  ' }, 'a@x.com');
+  assert.equal(renamed.name, 'After');
+  assert.equal(renamed.description, 'Kept', 'a description left out stays');
+  assert.equal(renamed.version, 2, 'no new version, and no conflict with the later save');
+  assert.equal(renamed.updated_by, 'a@x.com');
+  const stored = await datamodels.getModel(m.id);
+  assert.equal(stored.content.tables.length, 2, 'the content is untouched');
+  assert.deepEqual((await datamodels.listVersions(m.id)).map((v) => v.version), [2, 1], 'no history row');
+
+  assert.equal((await datamodels.renameModel(m.id, { name: 'After', description: '' }, 'a@x.com')).description, null);
+  await assert.rejects(datamodels.renameModel(m.id, { name: 'taken' }, 'a@x.com'), (err) => err.status === 409 && /already exists/.test(err.message));
+  await assert.rejects(datamodels.renameModel(m.id, { name: '  ' }, 'a@x.com'), (err) => err.status === 400);
+  await assert.rejects(datamodels.renameModel(999999, { name: 'X' }, 'a@x.com'), (err) => err.status === 404);
+  // The next save still checks against the version it opened.
+  await assert.rejects(
+    datamodels.saveModel(m.id, { name: 'After', content: content(3), version: 1 }, 'a@x.com'),
+    (err) => err.status === 409,
+  );
+});

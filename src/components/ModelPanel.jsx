@@ -4,6 +4,81 @@ import { api } from '../lib/api.js';
 
 const when = (t) => new Date(t).toLocaleString();
 
+/** The open model's name: click to rename it in place (Enter keeps, Esc cancels). */
+function ModelName({ name, canRename, onRename }) {
+  const [draft, setDraft] = useState(null);
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const sending = useRef(false); // Enter, then the blur as the field closes: rename once
+  const input = useRef(null);
+  // The field is disabled while the rename is sent, which takes the focus away: give it back.
+  useEffect(() => {
+    if (error) input.current?.focus();
+  }, [error]);
+  useEffect(() => {
+    setDraft(null);
+    setError(null);
+  }, [name]);
+  if (!canRename) return <strong>{name}</strong>;
+  if (draft == null) {
+    return (
+      <button type="button" className="model-name" title="Click to rename the model" onClick={() => setDraft(name)}>
+        {name}
+      </button>
+    );
+  }
+  const keep = async () => {
+    const next = draft.trim();
+    if (!next || next === name) {
+      setDraft(null);
+      setError(null);
+      return;
+    }
+    if (sending.current) return;
+    sending.current = true;
+    setBusy(true);
+    try {
+      await onRename(next);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
+  };
+  return (
+    <span className="model-name__edit">
+      <input
+        ref={input}
+        autoFocus
+        value={draft}
+        maxLength={200}
+        disabled={busy}
+        aria-label="Model name"
+        aria-invalid={Boolean(error)}
+        onFocus={(e) => e.target.select()}
+        onChange={(e) => {
+          setDraft(e.target.value);
+          setError(null);
+        }}
+        onBlur={() => !error && keep()}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            keep();
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            setDraft(null);
+            setError(null);
+          }
+        }}
+      />
+      {error && <span className="error inline model-name__error" role="alert">{error}</span>}
+    </span>
+  );
+}
+
 /**
  * Content to send when saving a saved model: imported packages whose source the
  * server already has are sent by reference ({ keepSource: true }), not again.
@@ -221,16 +296,12 @@ export default function ModelPanel({
     refresh();
   };
 
-  // Renames the model: its last saved content is kept, so unsaved edits stay unsaved.
+  // Renames the model: only its name and description change (no new version), so
+  // unsaved edits stay unsaved and the next save still checks for others' saves.
   const rename = async ({ name, description }) => {
-    const row = await api.saveModel(saved.id, {
-      name: name.trim(),
-      description: description?.trim() || null,
-      content: forSave(saved.content, saved),
-      version: saved.version,
-    });
+    const row = await api.renameModel(saved.id, { name: name.trim(), description: description === undefined ? undefined : description?.trim() || null });
     setDialog(null);
-    onSaved(row, { content: saved.content, renamed: true });
+    onSaved({ ...saved, name: row.name, description: row.description }, { content: saved.content, renamed: true });
     refresh();
   };
 
@@ -296,7 +367,7 @@ export default function ModelPanel({
       <div className="model-panel__status small">
         {saved ? (
           <>
-            <strong>{saved.name}</strong> <span className="muted">v{saved.version}</span>
+            <ModelName name={saved.name} canRename={canSave} onRename={(name) => rename({ name })} /> <span className="muted">v{saved.version}</span>
           </>
         ) : (
           <span className="muted">Not saved</span>
