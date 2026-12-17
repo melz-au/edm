@@ -23,10 +23,24 @@ const orders = {
 test('attribute types are inferred from keys, types and names', () => {
   const types = Object.fromEntries(orders.columns.map((c) => [c.name, inferAttributeType(c)]));
   assert.deepEqual(types, {
-    order_id: 'Identifier', customer_id: 'Foreign key', status_code: 'Code', total_amount: 'Measure',
-    ordered_at: 'Date/time', is_paid: 'Flag', net_amount: 'Measure',
+    order_id: 'Identifier', customer_id: 'Identifier', status_code: 'Code', total_amount: 'Amount',
+    ordered_at: 'Date Time', is_paid: 'Indicator', net_amount: 'Amount',
   });
-  assert.equal(inferAttributeType(col('name', 'string')), 'Descriptive');
+  const of = (name, type, extra) => inferAttributeType(col(name, type, extra));
+  assert.equal(of('description', 'string'), 'Text');
+  assert.equal(of('customer_name', 'string'), 'Name');
+  assert.equal(of('class', 'string'), 'Code');
+  assert.equal(of('subclass', 'string'), 'Code');
+  assert.equal(of('order_date', 'date'), 'Date');
+  assert.equal(of('quantity', 'int'), 'Quantity');
+  assert.equal(of('tax_rate', 'decimal(5,4)'), 'Rate');
+  assert.equal(of('discount_pct', 'decimal(5,2)'), 'Percent');
+  assert.equal(of('weight_kg', 'double'), 'Measure');
+  assert.equal(of('phone_number', 'string'), 'Number');
+  assert.equal(of('line_no', 'int', { pk: true }), 'Identifier');
+  assert.equal(of('invoice_number', 'string'), 'Number');
+  assert.equal(of('photo', 'binary'), 'Binary Object');
+  assert.equal(of('active_ind', 'string'), 'Indicator');
 });
 
 test('a glossary entry: set values win, the rest is taken or inferred from the model', () => {
@@ -105,4 +119,8 @@ test('renamed derivation types saved under their old names read as the new ones'
   assert.deepEqual(cleanAttribute({ derivationType: 'Direct' }), { derivationType: 'Direct Mapping' });
   assert.deepEqual(cleanAttribute({ derivationType: 'Derived' }), { derivationType: 'Derived - Filtered Subtype' });
   assert.deepEqual(cleanAttribute({ derivationType: 'Lookup' }), { derivationType: 'Lookup' });
+  assert.deepEqual(
+    ['Foreign key', 'Descriptive', 'Flag', 'Date/time', 'Code'].map((v) => cleanAttribute({ attributeType: v }).attributeType),
+    ['Identifier', 'Text', 'Indicator', 'Date Time', 'Code'],
+  );
 });

@@ -359,10 +359,33 @@ Blank fields show what the model suggests, in grey italics. Set your own to repl
 | Business definition | The column comment |
 | Source system attribute | A derivation's source columns |
 | Authoritative source | The entity's authoritative source, or its schema |
-| Attribute type | Keys, data type and name: Identifier, Foreign key, Code, Descriptive, Measure, Date/time or Flag |
+| Attribute type | The ISO 11179 representation term the data type, keys and name suggest (see below) |
 | Derivation type | Derived - Filtered Subtype, Lookup or Direct Mapping |
 | Derivation rule | The derivation's rule |
 | Lookup table | The table a foreign key points to |
+
+**Attribute types** are ISO/IEC 11179 representation terms: what kind of value
+an attribute holds. Blank ones are suggested from the data type, keys and the
+column name's last word (its class word, such as `_id`, `_code` or `_amt`).
+
+| Attribute type | Holds | Suggested for |
+| --- | --- | --- |
+| Identifier | A value that identifies one thing | Keys (foreign keys hold their parent's identifier), `_id`, `_key`, UUIDs |
+| Code | A value from a fixed list | `_code`, `_cd`, `_type`, `_status`, `class`, `subclass`, `category` |
+| Name | What something is called | `_name`, `_title`, `_label` |
+| Text | Free text | Other text columns |
+| Indicator | Yes or no | Booleans, `is_…`, `has_…`, `_flag`, `_ind` |
+| Amount | Money | Numbers ending `_amount`, `_amt`, `_price`, `_cost`, `_total`, `_balance` |
+| Quantity | A count of things | Numbers ending `_qty`, `_quantity`, `_count` |
+| Number | A number that isn't a measurement, or a reference number | `_number`, `_no`, `_nbr`, other whole numbers |
+| Measure | A measurement | Other decimal numbers |
+| Rate | A ratio between two things | `_rate`, `_ratio` |
+| Percent | A percentage | `_pct`, `_percent` |
+| Date, Time, Date Time | When | `DATE`, `TIME`/`INTERVAL`, `TIMESTAMP` columns |
+| Binary Object | Files, images and other bytes | `BINARY` columns |
+
+Types chosen before these terms are shown with the new names: Foreign key as
+Identifier, Descriptive as Text, Flag as Indicator and Date/time as Date Time.
 
 Some fields are stored elsewhere in the model, so each is kept in one place only:
 
