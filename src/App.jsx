@@ -58,6 +58,7 @@ import {
   proposedTableId,
   setAttributeGlossary,
   setColumnType,
+  renameColumn,
   renameEntity,
   removeEntity,
   excludeTable,
@@ -1611,6 +1612,13 @@ export default function App() {
             editProposal(next, positions);
             if (selectedId === id) setSelectedId(newId);
             setGlossaryAt((at) => (at.id === id ? { ...at, id: newId } : at));
+          }}
+          onRenameColumn={(id, column, name) => {
+            // Throws when the name can't be used; the page shows why.
+            const next = renameColumn(proposal, scope, id, column, name);
+            if (next === proposal) return;
+            editProposal(next);
+            setGlossaryAt((at) => (at.id === id && at.column === column ? { ...at, column: name.trim() } : at));
           }}
           source={source}
           onTypeChange={(id, column, type) => {

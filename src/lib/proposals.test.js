@@ -490,3 +490,45 @@ test('renameEntity moves what is kept against the entity', async () => {
   assert.throws(() => renameEntity(p, 'main.s', 'main.s.other', 'x', []), /Only a proposed entity/);
   assert.equal(renameEntity(p, 'main.s', 'main.s.customer', 'customer', []), p);
 });
+
+test('renameColumn carries a column rename to everything that points at it', async () => {
+  const { renameColumn, setDerivation } = await import('./proposals.js');
+  const s = 'main.s';
+  let p = upsertEntity(emptyProposal(), s, { name: 'customer', comment: null, columns: [{ name: 'id', type: 'BIGINT', pk: true }, { name: 'full_name', type: 'STRING' }] });
+  p = upsertEntity(p, s, { name: 'orders', comment: null, columns: [{ name: 'id', type: 'BIGINT', pk: true }, { name: 'customer_id', type: 'BIGINT', references: { table: 'main.s.customer', column: 'id' } }] });
+  p = setDerivation(p, 'main.s.customer', 'full_name', { rule: 'UPPER(id)', sources: [{ table: 'main.s.customer', column: 'id' }] });
+  p = validateProposal({
+    ...p,
+    relationships: [{ id: 'r1', from: { table: 'main.s.orders', column: 'id' }, to: { table: 'main.s.customer', column: 'id' }, fromEnd: 'many', toEnd: 'one' }],
+    cardinality: { 'main.s.orders:proposed:customer_id': { fromEnd: 'many', toEnd: 'one' } },
+    anchors: { 'main.s.orders:proposed:customer_id': { source: 'r-out' } },
+    star: { 'main.s.customer': { role: 'dimension', surrogate: 'id', business: ['id'] } },
+    glossary: { 'main.s.customer': { columns: { id: { definition: 'The key' } } } },
+  });
+
+  let next = renameColumn(p, s, 'main.s.customer', 'id', 'customer_key');
+  const customer = next.tables.find((t) => t.name === 'customer');
+  assert.deepEqual(customer.columns.map((c) => c.name), ['customer_key', 'full_name']);
+  assert.deepEqual(next.tables.find((t) => t.name === 'orders').columns[1].references, { table: 'main.s.customer', column: 'customer_key' });
+  assert.deepEqual(next.relationships[0].to, { table: 'main.s.customer', column: 'customer_key' });
+  assert.equal(next.relationships[0].from.column, 'id', 'another table’s column of the same name is left alone');
+  assert.deepEqual(next.derivations['main.s.customer'].full_name.sources, [{ table: 'main.s.customer', column: 'customer_key' }]);
+  assert.equal(next.star['main.s.customer'].surrogate, 'customer_key');
+  assert.deepEqual(next.star['main.s.customer'].business, ['customer_key']);
+  assert.equal(next.glossary['main.s.customer'].columns.customer_key.definition, 'The key');
+  assert.equal(next.glossary['main.s.customer'].columns.id, undefined);
+
+  // A foreign key's line keeps its cardinality and connection point.
+  next = renameColumn(p, s, 'main.s.orders', 'customer_id', 'client_id');
+  assert.deepEqual(Object.keys(next.cardinality), ['main.s.orders:proposed:client_id']);
+  assert.deepEqual(Object.keys(next.anchors), ['main.s.orders:proposed:client_id']);
+
+  next = renameColumn(p, s, 'main.s.customer', 'full_name', 'display_name');
+  assert.ok(next.derivations['main.s.customer'].display_name);
+
+  assert.throws(() => renameColumn(p, s, 'main.s.customer', 'id', 'FULL_NAME'), /already has a column called full_name/);
+  assert.throws(() => renameColumn(p, s, 'main.s.customer', 'id', '1x'), /isn't a valid column name/);
+  assert.throws(() => renameColumn(p, s, 'main.s.other', 'id', 'x'), /Only a proposed entity/);
+  assert.throws(() => renameColumn(p, s, 'main.s.customer', 'nope', 'x'), /has no column called nope/);
+  assert.equal(renameColumn(p, s, 'main.s.customer', 'id', 'id'), p);
+});

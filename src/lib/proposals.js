@@ -36,7 +36,7 @@
 //
 // Used by both the browser and the server, so no browser or Node APIs here.
 
-import { cleanGlossary, moveGlossary, setGlossaryAttribute } from './glossary.js';
+import { cleanGlossary, moveGlossary, renameGlossaryColumns, setGlossaryAttribute } from './glossary.js';
 import { checkType } from './datatypes.js';
 export const IDENT = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
 const TYPE = /^[A-Za-z][A-Za-z0-9_ ]*(\([0-9, ]+\))?(\[\])?$/;
@@ -813,6 +813,56 @@ export function renameEntity(proposal, scope, id, name, taken = []) {
   const clash = taken.find((t) => t.toLowerCase() === n.toLowerCase() && t.toLowerCase() !== table.name.toLowerCase());
   if (clash) throw new ProposalError(`A table called ${clash} already exists in this schema.`);
   return validateProposal(upsertEntity(proposal, scope, { ...table, name: n }, table.name));
+}
+
+/**
+ * Renames a proposed entity's column and everything that points at it: other
+ * tables' foreign keys, drawn relationships, the line's cardinality and
+ * connection points, star schema keys, derivations (its own and those it is a
+ * source of) and its glossary entry. A bad or taken name throws.
+ */
+export function renameColumn(proposal, scope, tableId, column, name) {
+  const n = str(name);
+  const table = proposal.tables.find((t) => proposedTableId(scope, t.name) === tableId);
+  if (!table) throw new ProposalError('Only a proposed entity’s attributes can be renamed; columns of a table from the schema keep their names.');
+  if (!table.columns.some((c) => c.name === column)) throw new ProposalError(`${table.name} has no column called ${column}`);
+  if (!IDENT.test(n)) throw new ProposalError(`"${n}" isn't a valid column name: use letters, digits and underscores, starting with a letter`);
+  if (n === column) return proposal;
+  if (n.length > LIMITS.name * 2) throw new ProposalError('The name is too long.');
+  const clash = table.columns.find((c) => c.name !== column && c.name.toLowerCase() === n.toLowerCase());
+  if (clash) throw new ProposalError(`${table.name} already has a column called ${clash.name}.`);
+
+  const isIt = (e) => e?.table === tableId && e.column === column;
+  const tables = proposal.tables.map((t) => ({
+    ...t,
+    columns: t.columns.map((c) => {
+      const own = t === table && c.name === column ? { ...c, name: n } : c;
+      return isIt(own.references) ? { ...own, references: { ...own.references, column: n } } : own;
+    }),
+  }));
+  const moveEnd = (e) => (isIt(e) ? { ...e, column: n } : e);
+  const relationships = (proposal.relationships ?? []).map((d) => ({ ...d, from: moveEnd(d.from), to: moveEnd(d.to) }));
+  // A foreign key's line is named after its column.
+  const oldRel = `${tableId}:proposed:${column}`;
+  const moveRel = (o) => Object.fromEntries(Object.entries(o ?? {}).map(([k, v]) => [k === oldRel ? `${tableId}:proposed:${n}` : k, v]));
+  const renames = { [column]: n };
+  const remaining = new Set(table.columns.map((c) => (c.name === column ? n : c.name)));
+  const derivations = Object.fromEntries(
+    Object.entries(renameDerivedColumns(proposal.derivations, tableId, renames, remaining) ?? {}).map(([id, cols]) => [
+      id,
+      Object.fromEntries(Object.entries(cols).map(([c, d]) => [c, { ...d, sources: (d.sources ?? []).map(moveEnd) }])),
+    ]),
+  );
+  return validateProposal({
+    ...proposal,
+    tables,
+    relationships,
+    cardinality: moveRel(proposal.cardinality),
+    anchors: moveRel(proposal.anchors),
+    star: renameStarColumns(proposal.star, tableId, renames, remaining),
+    derivations,
+    glossary: renameGlossaryColumns(proposal.glossary, tableId, renames, remaining),
+  });
 }
 
 /**
