@@ -28,8 +28,99 @@ const FROM = { inferred: 'inferred from the model', model: 'from the model' };
 const FIELD = Object.fromEntries(ATTRIBUTE_FIELDS.map((f) => [f.key, f]));
 // The fields shown as properties (the long ones are the page body).
 const PROPERTY_KEYS = ['attributeType', 'derivationType', 'sourceAttribute', 'authoritativeSource', 'lookupTable', 'defaultRule', 'derivationRule'];
-// The attributes table's columns, after the attribute itself.
-const TABLE_KEYS = ['definition', 'attributeType', 'derivationType', 'sourceAttribute', 'authoritativeSource', 'lookupTable', 'defaultRule'];
+// The attributes table's columns, after the attribute itself (always shown), in
+// order. Each can be shown or hidden from Properties; 'type' is the data type.
+const COLUMN_KEYS = ['type', 'definition', 'attributeType', 'derivationType', 'sourceAttribute', 'authoritativeSource', 'lookupTable', 'defaultRule', 'derivationRule', 'notes'];
+const DEFAULT_HIDDEN = ['derivationRule', 'notes'];
+const WIDE = new Set(['definition', 'derivationRule', 'notes']);
+const HIDDEN_KEY = 'erd.glossary.hiddenColumns';
+const columnLabel = (k) => (k === 'type' ? 'Data type' : FIELD[k].label);
+const columnIcon = (k) => (k === 'type' ? '#' : ICON[k]);
+
+/** The columns hidden from the attributes table: one choice for every entity, kept in this browser. */
+function useHiddenColumns() {
+  const [hidden, setHidden] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(HIDDEN_KEY));
+      if (Array.isArray(saved)) return saved.filter((k) => COLUMN_KEYS.includes(k));
+    } catch {
+      // No storage (private window, blocked): the defaults.
+    }
+    return DEFAULT_HIDDEN;
+  });
+  const update = (next) => {
+    setHidden(next);
+    try {
+      localStorage.setItem(HIDDEN_KEY, JSON.stringify(next));
+    } catch {
+      // Not kept past this visit.
+    }
+  };
+  return [hidden, update];
+}
+
+/** Notion's Properties menu: choose which columns the table shows. */
+function ColumnMenu({ hidden, onChange }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEscape(() => setOpen(false), open);
+  useEffect(() => {
+    if (!open) return undefined;
+    const away = (e) => {
+      if (!ref.current?.contains(e.target)) setOpen(false);
+    };
+    document.addEventListener('mousedown', away);
+    return () => document.removeEventListener('mousedown', away);
+  }, [open]);
+  const shownCount = COLUMN_KEYS.length - hidden.length;
+  const toggle = (k) => onChange(hidden.includes(k) ? hidden.filter((h) => h !== k) : [...hidden, k]);
+  return (
+    <div className="gp-cols" ref={ref}>
+      <button
+        type="button"
+        className="gp-chip"
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        onClick={() => setOpen((v) => !v)}
+        title="Choose the columns the table shows"
+      >
+        ☰ Properties{hidden.length ? ` · ${hidden.length} hidden` : ''}
+      </button>
+      {open && (
+        <div className="gp-pop gp-cols__menu" role="dialog" aria-label="Columns shown in the table">
+          <div className="gp-cols__head">
+            <span className="small muted">Shown in table · {shownCount + 1} of {COLUMN_KEYS.length + 1}</span>
+            <span className="grow" />
+            {hidden.length ? (
+              <button type="button" className="gp-ghost small" onClick={() => onChange([])}>Show all</button>
+            ) : (
+              <button type="button" className="gp-ghost small" onClick={() => onChange(COLUMN_KEYS)}>Hide all</button>
+            )}
+          </div>
+          <ul className="gp-cols__list">
+            <li className="gp-cols__item gp-cols__item--fixed" title="The attribute is always shown">
+              <span className="gp-th-icon">Aa</span>
+              <span className="grow">Attribute</span>
+              <span className="gp-switch gp-switch--on gp-switch--locked" aria-hidden="true" />
+            </li>
+            {COLUMN_KEYS.map((k) => {
+              const on = !hidden.includes(k);
+              return (
+                <li key={k}>
+                  <button type="button" className="gp-cols__item" role="switch" aria-checked={on} onClick={() => toggle(k)}>
+                    <span className="gp-th-icon">{columnIcon(k)}</span>
+                    <span className="grow">{columnLabel(k)}</span>
+                    <span className={`gp-switch${on ? ' gp-switch--on' : ''}`} aria-hidden="true" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
 
 function Tag({ value }) {
   return <span className={`gp-tag gp-tag--${colorOf(value)}`}>{value}</span>;
@@ -249,7 +340,9 @@ function Editable({ field, kind = 'text', options, label, onSave, readOnly, empt
  * The page title, renamed in place as in Notion: click, type, Enter (or click
  * away) to keep it, Esc to put it back. `onRename` may throw to refuse a name.
  */
-function Title({ value, placeholder, onRename, hint }) {
+function Title({ value, placeholder, onRename, hint, peek = false }) {
+  const H = peek ? 'h2' : 'h1';
+  const cls = `gp-title${peek ? ' gp-title--peek' : ''}`;
   const [draft, setDraft] = useState(null);
   const [error, setError] = useState(null);
   const ref = useRef(null);
@@ -262,7 +355,7 @@ function Title({ value, placeholder, onRename, hint }) {
     ref.current.style.height = '0px';
     ref.current.style.height = `${ref.current.scrollHeight}px`;
   }, [draft]);
-  if (!onRename) return <h1 className="gp-title" title={hint ?? undefined}>{value}</h1>;
+  if (!onRename) return <H className={cls} title={hint ?? undefined}>{value}</H>;
   const keep = () => {
     const next = (draft ?? value).trim();
     if (next === value) {
@@ -281,11 +374,11 @@ function Title({ value, placeholder, onRename, hint }) {
   return (
     <>
       {draft == null ? (
-        <h1 className="gp-title gp-title--edit" title={hint ?? 'Click to rename'}>
+        <H className={`${cls} gp-title--edit`} title={hint ?? 'Click to rename'}>
           <button type="button" className="gp-title__btn" onClick={() => setDraft(value)}>{value}</button>
-        </h1>
+        </H>
       ) : (
-        <h1 className="gp-title">
+        <H className={cls}>
           <textarea
             ref={ref}
             autoFocus
@@ -312,15 +405,15 @@ function Title({ value, placeholder, onRename, hint }) {
               }
             }}
           />
-        </h1>
+        </H>
       )}
       {error && <div className="gp-title__error small" role="alert">{error}</div>}
     </>
   );
 }
 
-/** The table name as a property: edited in place, with the refusal shown under it. */
-function RenameValue({ value, readOnly, onRename }) {
+/** A table or column name as a property: edited in place, with the refusal shown under it. */
+function RenameValue({ value, readOnly, onRename, label = 'Table name' }) {
   const [error, setError] = useState(null);
   useEffect(() => setError(null), [value]);
   return (
@@ -328,7 +421,7 @@ function RenameValue({ value, readOnly, onRename }) {
       <Editable
         field={{ value, from: 'set' }}
         kind="name"
-        label="Table name"
+        label={label}
         readOnly={readOnly}
         onSave={(v) => {
           try {
@@ -390,7 +483,7 @@ function Body({ title, field, readOnly, onSave, hint }) {
 }
 
 /** The side peek with one attribute's page. */
-function AttributePeek({ entityLabel, entityName, attribute, index, count, readOnly, derived, proposed, options, source, onTypeChange, onClose, onStep, onSave }) {
+function AttributePeek({ entityLabel, entityName, attribute, index, count, readOnly, derived, proposed, options, source, onTypeChange, onRename, physical, onClose, onStep, onSave }) {
   useEscape(onClose);
   const c = attribute.column;
   const f = attribute.fields;
@@ -410,9 +503,22 @@ function AttributePeek({ entityLabel, entityName, attribute, index, count, readO
       </div>
       <div className="gp-peek__page">
         <div className="gp-page__icon" aria-hidden="true">{c.pk ? '🔑' : c.fk ? '🔗' : '▤'}</div>
-        <h2 className="gp-title gp-title--peek">{c.label ?? c.name}</h2>
+        {/* In the physical view the title is the column's name, and renames it. */}
+        <Title
+          peek
+          value={c.label ?? c.name}
+          onRename={onRename && physical && (c.label ?? c.name) === c.name ? (v) => onRename(c.name, v) : null}
+          hint={onRename ? 'Click to rename the attribute' : 'A column of a table already in the schema keeps its name'}
+        />
         {c.label && c.label !== c.name && <div className="muted small gp-subtitle">Column <code>{c.name}</code> of {entityName}</div>}
         <div className="gp-props">
+          <Property
+            icon="Aa"
+            label="Column name"
+            hint={onRename ? 'The column’s name in the DDL. Renaming keeps its keys, links, derivations and glossary entry.' : 'A column of a table already in the schema keeps its name.'}
+          >
+            <RenameValue value={c.name} label="Column name" readOnly={!onRename} onRename={(v) => onRename(c.name, v)} />
+          </Property>
           <Property
             icon={ICON.dataType}
             label="Data type"
@@ -514,10 +620,13 @@ export default function GlossaryPage({
   onTypeChange,
   physical = true,
   onRename,
+  onRenameColumn,
 }) {
   const [query, setQuery] = useState('');
   const [attrQuery, setAttrQuery] = useState('');
   const [missingOnly, setMissingOnly] = useState(false);
+  const [hiddenColumns, setHiddenColumns] = useHiddenColumns();
+  const columns = COLUMN_KEYS.filter((k) => !hiddenColumns.includes(k));
   const entries = useMemo(() => {
     const m = new Map();
     for (const t of tables) m.set(t.id, glossaryEntry({ table: t, glossary, meta: metaOf(t), derivations: derivationsOf(t.id), relationships, labelOf }));
@@ -654,6 +763,7 @@ export default function GlossaryPage({
   const saveAttr = (column, patch) => onAttributeChange(table.id, column, patch);
   // Data types are the model's own only for proposed entities; schema tables are changed in the source.
   const saveType = !readOnly && table.proposed && onTypeChange ? (column, type) => onTypeChange(table.id, column, type) : null;
+  const saveName = !readOnly && table.proposed && onRenameColumn ? (column, name) => onRenameColumn(table.id, column, name) : null;
 
   return (
     <div className={`gp${peek ? ' gp--peek' : ''}`}>
@@ -749,6 +859,7 @@ export default function GlossaryPage({
             <h2 className="gp-db__title">Attributes</h2>
             <span className="gp-db__view">▤ Table</span>
             <span className="grow" />
+            <ColumnMenu hidden={hiddenColumns} onChange={setHiddenColumns} />
             <button
               type="button"
               className={`gp-chip${missingOnly ? ' active' : ''}`}
@@ -771,11 +882,10 @@ export default function GlossaryPage({
               <thead>
                 <tr>
                   <th className="gp-col--title"><span className="gp-th-icon">Aa</span>Attribute</th>
-                  <th><span className="gp-th-icon">#</span>Data type</th>
-                  {TABLE_KEYS.map((k) => (
-                    <th key={k} className={k === 'definition' ? 'gp-col--wide' : undefined}>
-                      <span className="gp-th-icon">{ICON[k]}</span>
-                      {FIELD[k].label}
+                  {columns.map((k) => (
+                    <th key={k} className={WIDE.has(k) ? 'gp-col--wide' : undefined}>
+                      <span className="gp-th-icon">{columnIcon(k)}</span>
+                      {columnLabel(k)}
                     </th>
                   ))}
                 </tr>
@@ -797,19 +907,20 @@ export default function GlossaryPage({
                           </button>
                         </div>
                       </td>
-                      <td>
-                        <Editable
-                          field={{ value: saveType ? c.type : c.displayType ?? c.type, from: 'set' }}
-                          kind="type"
-                          label={`Data type of ${c.label ?? c.name}`}
-                          source={source}
-                          readOnly={!saveType}
-                          className="gp-cell"
-                          onSave={saveType ? (t) => saveType(c.name, t) : null}
-                        />
-                      </td>
-                      {TABLE_KEYS.map((k) => (
-                        <td key={k} className={k === 'definition' ? 'gp-col--wide' : undefined}>
+                      {columns.map((k) => k === 'type' ? (
+                        <td key={k}>
+                          <Editable
+                            field={{ value: saveType ? c.type : c.displayType ?? c.type, from: 'set' }}
+                            kind="type"
+                            label={`Data type of ${c.label ?? c.name}`}
+                            source={source}
+                            readOnly={!saveType}
+                            className="gp-cell"
+                            onSave={saveType ? (t) => saveType(c.name, t) : null}
+                          />
+                        </td>
+                      ) : (
+                        <td key={k} className={WIDE.has(k) ? 'gp-col--wide' : undefined}>
                           <Editable
                             field={a.fields[k]}
                             kind={kindOf(k)}
@@ -827,7 +938,7 @@ export default function GlossaryPage({
                 })}
                 {!rows.length && (
                   <tr>
-                    <td colSpan={TABLE_KEYS.length + 2} className="muted small gp-none">
+                    <td colSpan={columns.length + 1} className="muted small gp-none">
                       {missingOnly && !aq ? 'Every attribute has a business definition.' : 'No attributes match.'}
                     </td>
                   </tr>
@@ -857,6 +968,8 @@ export default function GlossaryPage({
           onSave={saveAttr}
           source={source}
           onTypeChange={saveType}
+          onRename={saveName}
+          physical={physical}
         />
       )}
     </div>

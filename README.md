@@ -315,12 +315,27 @@ opens the same screen at that entity.)
   cancels. Attribute type, derivation type and lookup table are selects with
   coloured options: search, pick, type a new option to create it, or clear it.
   Filter the table with **No definition** or the search box.
+- **Choosing the table's columns:** **Properties** lists every column the
+  table can show. Switch each on or off, or use **Show all** / **Hide all**. The
+  attribute itself is always shown, and Derivation rule and Notes start hidden.
+  The choice applies to every entity's table and is kept in this browser.
 - **An attribute's page:** click an attribute's name (or **Open**, shown on
   hover) to open it in a side peek. It has the attribute's properties (data
   type, attribute type, derivation type, source system attribute, authoritative
   source, lookup table, default rule, derivation rule), then its business
   definition and notes as blocks. **↑**/**↓** step through the attributes;
   **Esc** or **⇥** closes the peek.
+- **Renaming an attribute:** in a proposed entity, click the attribute's title
+  in its peek (in the physical view), or its **Column name** property. The new
+  name carries through:
+  - other tables' foreign keys, and drawn relationships with their cardinality
+    and connection points;
+  - star schema keys, derivations (its own and those it's a source of), and
+    its glossary entry;
+  - the generated DDL.
+
+  A name the entity already has, or one that isn't a valid column name, is
+  refused. Columns of tables from the schema keep their names.
 - **Renaming an entity:** click the page title to rename it (Enter or click
   away to keep it, Esc to cancel).
   - In the physical view, a proposed entity's title is its table name. Renaming
