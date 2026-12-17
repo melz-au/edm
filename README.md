@@ -161,6 +161,21 @@ You can design new tables on top of a schema's ERD and save the result as a
    one group, and groups are saved with the data model. The box is the
    rectangle around its tables, so a table that is not in the group can sit
    inside it; drag it out of the way if that is confusing.
+
+   **Tidy a group:** hover a group's header and click **✦ Tidy**, or click the
+   header and choose **Tidy group**. Its tables are rearranged close together,
+   where the group is: its top-left corner stays put, and tables outside the
+   group don't move. The arrangement chosen has, in order of priority:
+   - the fewest crossing lines and lines passing over tables, counting lines to
+     tables outside the group (which end up on the side facing them) and
+     lineage lines while they're shown;
+   - room between tables for the lines' labels;
+   - short lines, and the least space, clear of neighbouring tables.
+
+   The search tries layered and grid arrangements, then swaps tables to
+   improve on them. It takes up to about a second and a half for a large
+   group. A notice reports the line crossings before and after, with
+   **Undo**. If nothing better is found, the group is left as it is.
 6. **Leave tables out.** Right-click an existing table, or open its details
    panel, and choose **Remove from model** to leave it out of this data model,
    along with its relationships. Only the model changes: the table and its data

@@ -625,6 +625,298 @@ export function tidyLayout(
   return { positions, before, after: diagramStats(finalRects, links), tried };
 }
 
+/** Each table's box at a model level and column mode. */
+function tableSizes(model, columnMode) {
+  const conceptual = model.level === 'conceptual';
+  const sizes = new Map();
+  for (const table of model.tables) {
+    const cols = visibleColumns(table, conceptual ? 'none' : columnMode);
+    const hasMore = !conceptual && columnMode !== 'none' && cols.length < table.columns.length;
+    sizes.set(
+      table.id,
+      conceptual ? { width: CONCEPT_WIDTH, height: CONCEPT_HEIGHT } : { width: NODE_WIDTH, height: nodeHeight(cols.length, hasMore) },
+    );
+  }
+  return sizes;
+}
+
+/**
+ * Tables in a grid, in `order`: by rows (`byRows`) of `across` tables, each row
+ * as tall as its tallest table, or by columns of `across` tables stacked
+ * tightly. Wide gaps across leave room for the labels on lines between them.
+ */
+function gridRun(order, sizes, across, byRows, gapX, gapY) {
+  const raw = new Map();
+  if (byRows) {
+    let y = 0;
+    for (let i = 0; i < order.length; i += across) {
+      const row = order.slice(i, i + across);
+      let x = 0;
+      for (const id of row) {
+        raw.set(id, { x, y, ...sizes.get(id) });
+        x += sizes.get(id).width + gapX;
+      }
+      y += Math.max(...row.map((id) => sizes.get(id).height)) + gapY;
+    }
+  } else {
+    const per = Math.ceil(order.length / across);
+    let x = 0;
+    for (let i = 0; i < order.length; i += per) {
+      const col = order.slice(i, i + per);
+      let y = 0;
+      for (const id of col) {
+        raw.set(id, { x, y, ...sizes.get(id) });
+        y += sizes.get(id).height + gapY;
+      }
+      x += Math.max(...col.map((id) => sizes.get(id).width)) + gapX;
+    }
+  }
+  return raw;
+}
+
+/** Tables in the order a walk along their lines meets them, busiest first. */
+function walkOrder(ids, links) {
+  const next = new Map(ids.map((id) => [id, []]));
+  for (const { from, to } of links) {
+    if (from !== to && next.has(from) && next.has(to)) {
+      next.get(from).push(to);
+      next.get(to).push(from);
+    }
+  }
+  const byDegree = [...ids].sort((a, b) => next.get(b).length - next.get(a).length);
+  const seen = new Set();
+  const out = [];
+  for (const start of byDegree) {
+    if (seen.has(start)) continue;
+    const queue = [start];
+    seen.add(start);
+    while (queue.length) {
+      const id = queue.shift();
+      out.push(id);
+      for (const n of [...next.get(id)].sort((a, b) => next.get(b).length - next.get(a).length)) {
+        if (!seen.has(n)) {
+          seen.add(n);
+          queue.push(n);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/** How much two sets of boxes overlap (area), with `margin` of clear space wanted around each. */
+function overlapArea(mine, others, margin) {
+  let area = 0;
+  for (const a of mine.values()) {
+    for (const b of others.values()) {
+      const w = Math.min(a.x + a.width + margin, b.x + b.width) - Math.max(a.x - margin, b.x);
+      const h = Math.min(a.y + a.height + margin, b.y + b.height) - Math.max(a.y - margin, b.y);
+      if (w > 0 && h > 0) area += w * h;
+    }
+  }
+  return area;
+}
+
+/**
+ * Tidies one group of tables where it is: the arrangement of just its members
+ * with the fewest crossing lines and lines over tables, the shortest lines and
+ * the least space, keeping room between tables for line labels. Lines to tables
+ * outside the group count too (those tables stay put), so linked tables end up
+ * on the side facing what they link to, and the group keeps clear of its
+ * neighbours. The group's top-left corner stays where it is.
+ *
+ * Takes the view's model, the group's table ids and:
+ *   columnMode, showInferred  as for buildGraph,
+ *   current: { [id]: { x, y } } — where every table is now (required),
+ *   links: extra { from, to } table links (e.g. lineage),
+ *   budgetMs: how long to search (roughly).
+ *
+ * Returns null for fewer than two tables on the diagram, else
+ * { positions: { [id]: { x, y } } for the members, before, after, tried,
+ * shape ('grid', 'columns', 'layered' or 'current'), unchanged }.
+ */
+export function tidyGroup(model, members, options = {}) {
+  // One time budget for every pass: about 1.5 s at most for a big group.
+  const deadline = Date.now() + 2 * (options.budgetMs ?? 700);
+  const first = tidyGroupOnce(model, members, { ...options, deadline });
+  if (!first || first.unchanged) return first;
+  // Search again from the new arrangement until it stops improving, so the
+  // result doesn't depend on where the tables happened to start.
+  let result = first;
+  for (let pass = 0; pass < 3 && Date.now() < deadline; pass++) {
+    const next = tidyGroupOnce(model, members, { ...options, current: { ...options.current, ...result.positions }, deadline });
+    if (!next || next.unchanged) break;
+    result = { ...next, before: first.before, tried: result.tried + next.tried };
+  }
+  return { ...result, unchanged: false };
+}
+
+function tidyGroupOnce(
+  model,
+  members,
+  { columnMode = 'all', showInferred = true, current = {}, links: extraLinks = [], budgetMs = 700, deadline = Infinity } = {},
+) {
+  const started = Date.now();
+  // Layouts to try until here; refining until the deadline.
+  const searchUntil = Math.min(started + budgetMs, deadline - budgetMs / 2);
+  const conceptual = model.level === 'conceptual';
+  const sizes = tableSizes(model, columnMode);
+  const ids = [...new Set(members)].filter((id) => sizes.has(id) && current[id]);
+  if (ids.length < 2) return null;
+  const inside = new Set(ids);
+  const placed = (id) => sizes.has(id) && current[id];
+  const links = [
+    ...model.relationships.filter((r) => showInferred || !r.inferred).map((r) => ({ from: r.from.table, to: r.to.table })),
+    ...extraLinks,
+  ].filter((l) => placed(l.from) && placed(l.to) && l.from !== l.to);
+  const own = links.filter((l) => inside.has(l.from) && inside.has(l.to));
+  // Every line that a move of the group can change.
+  const touching = links.filter((l) => inside.has(l.from) || inside.has(l.to));
+  const others = new Map();
+  for (const id of sizes.keys()) if (!inside.has(id) && current[id]) others.set(id, { ...sizes.get(id), ...current[id] });
+  const anchor = { x: Math.min(...ids.map((id) => current[id].x)), y: Math.min(...ids.map((id) => current[id].y)) };
+
+  const unit = conceptual ? (CONCEPT_WIDTH + CONCEPT_HEIGHT) / 2 : NODE_WIDTH;
+  const rectsAt = (rel) => {
+    const out = new Map(others);
+    for (const [id, r] of rel) out.set(id, { ...r, x: anchor.x + r.x, y: anchor.y + r.y });
+    return out;
+  };
+  const evaluate = (rel, width, height) => {
+    const all = rectsAt(rel);
+    const stats = diagramStats(all, touching);
+    const mine = new Map([...rel].map(([id, r]) => [id, all.get(id)]));
+    let overlap = overlapArea(mine, others, 24);
+    // Members on top of each other (only ever in the arrangement as it is now).
+    const list = [...mine.values()];
+    for (let i = 0; i < list.length; i++) overlap += overlapArea(new Map([[0, list[i]]]), new Map(list.slice(i + 1).map((r, j) => [j, r])), 0);
+    // Less space used is better, but never at the cost of legible lines.
+    const score =
+      stats.crossings * 15 + stats.throughTables * 15 + stats.length / unit + (width * height) / (unit * unit) * 0.35 + (overlap / (unit * unit)) * 25;
+    return { stats, score };
+  };
+  const extent = (rel) => ({
+    width: Math.max(...[...rel.values()].map((r) => r.x + r.width)) - Math.min(...[...rel.values()].map((r) => r.x)),
+    height: Math.max(...[...rel.values()].map((r) => r.y + r.height)) - Math.min(...[...rel.values()].map((r) => r.y)),
+  });
+  // The best arrangement, and a few runners-up to refine.
+  const top = [];
+  const keep = (c) => {
+    if (!best || c.score < best.score - 1e-9) best = c;
+    top.push(c);
+    top.sort((a, b) => a.score - b.score);
+    if (top.length > 4) top.pop();
+  };
+  const consider = (raw, label) => {
+    const n = normalise(raw);
+    const flips = touching.length > own.length ? [[false, false], [true, false], [false, true], [true, true]] : [[false, false]];
+    for (const [fx, fy] of flips) {
+      const rel = new Map(
+        [...n.rects].map(([id, r]) => [id, { ...r, x: fx ? n.width - r.x - r.width : r.x, y: fy ? n.height - r.y - r.height : r.y }]),
+      );
+      const { stats, score } = evaluate(rel, n.width, n.height);
+      tried++;
+      keep({ rel, stats, score, label });
+    }
+  };
+
+  let tried = 0;
+  let best = null;
+  // The arrangement as it is: tidying never makes the group worse.
+  {
+    const rel = new Map(ids.map((id) => [id, { ...sizes.get(id), x: current[id].x - anchor.x, y: current[id].y - anchor.y }]));
+    const width = Math.max(...[...rel.values()].map((r) => r.x + r.width));
+    const height = Math.max(...[...rel.values()].map((r) => r.y + r.height));
+    best = { rel, ...evaluate(rel, width, height), label: 'current' };
+  }
+  const asIs = best;
+  top.push(asIs);
+  const reading = [...ids].sort((a, b) => current[a].y - current[b].y || current[a].x - current[b].x);
+  const walk = walkOrder(ids, own);
+  const gapX = conceptual ? 60 : 72;
+  const gapY = conceptual ? 36 : 44;
+  // Compact grids: for groups with few lines between their tables, these use the least space.
+  for (const order of [walk, reading]) {
+    for (let across = 1; across <= Math.min(ids.length, Math.ceil(Math.sqrt(ids.length)) + 2); across++) {
+      consider(gridRun(order, sizes, across, true, gapX, gapY), 'grid');
+      consider(gridRun(order, sizes, across, false, gapX, gapY), 'columns');
+    }
+  }
+  // Layered layouts along the lines.
+  if (own.length) {
+    const random = seeded(ids.length * 7919 + own.length);
+    const orders = [walk, reading, [...ids].reverse(), ...Array.from({ length: 3 }, () => shuffled(ids, random))];
+    let i = 0;
+    search: for (const order of orders) {
+      for (const ranker of ['network-simplex', 'tight-tree', 'longest-path']) {
+        for (const dir of ['LR', 'TB']) {
+          for (const spread of [1, 1.4]) {
+            if (i++ >= 4 && Date.now() > searchUntil) break search;
+            try {
+              consider(
+                tidyRun(ids, sizes, own, new Map(), {
+                  dir,
+                  ranker,
+                  order,
+                  nodesep: Math.round((conceptual ? 30 : 28) * spread),
+                  ranksep: Math.round((dir === 'TB' ? 64 : conceptual ? 100 : 96) * spread),
+                }),
+                'layered',
+              );
+            } catch {
+              // dagre gave up on this one: try the next.
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Refine the best few: swap tables between their places while that helps
+  // (linked tables end up side by side, lines stop running through tables).
+  for (const start of top) {
+    let cur = start;
+    for (let improved = true; improved && Date.now() < Math.min(started + budgetMs * 2, deadline); ) {
+      improved = false;
+      for (let i = 0; i < ids.length; i++) {
+        for (let j = i + 1; j < ids.length; j++) {
+          const a = cur.rel.get(ids[i]);
+          const b = cur.rel.get(ids[j]);
+          const rel = new Map(cur.rel);
+          rel.set(ids[i], { ...a, x: b.x, y: b.y });
+          rel.set(ids[j], { ...b, x: a.x, y: a.y });
+          const { width, height } = extent(rel);
+          const { stats, score } = evaluate(rel, width, height);
+          tried++;
+          if (score < cur.score - 1e-9) {
+            cur = { rel, stats, score, label: cur.label };
+            improved = true;
+          }
+        }
+      }
+    }
+    if (cur.score < best.score - 1e-9) best = cur;
+  }
+  // Only a clear improvement moves the tables (not rounding to whole pixels).
+  if (best.score > asIs.score - 0.05) best = asIs;
+  // A refined arrangement can start off its corner: put it back.
+  if (best !== asIs) {
+    const minX = Math.min(...[...best.rel.values()].map((r) => r.x));
+    const minY = Math.min(...[...best.rel.values()].map((r) => r.y));
+    if (minX || minY) {
+      const rel = new Map([...best.rel].map(([id, r]) => [id, { ...r, x: r.x - minX, y: r.y - minY }]));
+      const { width, height } = extent(rel);
+      best = { ...best, rel, ...evaluate(rel, width, height) };
+    }
+  }
+
+  const positions = {};
+  for (const [id, r] of best.rel) positions[id] = { x: Math.round(anchor.x + r.x), y: Math.round(anchor.y + r.y) };
+  const beforeRects = new Map(others);
+  for (const id of ids) beforeRects.set(id, { ...sizes.get(id), ...current[id] });
+  return { positions, before: diagramStats(beforeRects, touching), after: best.stats, tried, shape: best.label, unchanged: best === asIs };
+}
+
 /**
  * Shift-drag in the right-angled view: how far to nudge a dragged table so its
  * lines run straight. Each pair is one line's ends, the dragged table's
