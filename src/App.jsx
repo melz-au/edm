@@ -1926,24 +1926,6 @@ export default function App() {
               <option value="keys">Keys only</option>
               <option value="none">{physical ? 'Table names only' : 'Entity names only'}</option>
             </select>
-            <label className="label">Lines</label>
-            <div className="segmented">
-              {LINE_STYLES.map((s) => (
-                <button
-                  key={s.id}
-                  className={lineStyle === s.id ? 'active' : ''}
-                  onClick={() => chooseLineStyle(s.id)}
-                  title={s.id === 'smoothstep' ? 'Hold Shift while dragging a table to snap its lines straight' : undefined}
-                >
-                  {s.label}
-                </button>
-              ))}
-            </div>
-            {lineStyle === 'smoothstep' && (
-              <div className="muted small" style={{ marginTop: 4 }}>
-                Hold Shift while dragging a table to straighten its lines.
-              </div>
-            )}
             <label className="check" title="Dotted lines from each source column to the column derived from it">
               <input type="checkbox" checked={showLineage} onChange={(e) => chooseShowLineage(e.target.checked)} />
               Show derived-column lineage
@@ -2577,6 +2559,9 @@ export default function App() {
           onSchema={setPickSchema}
           wheel={wheel}
           onWheel={chooseWheel}
+          lineStyles={LINE_STYLES}
+          lineStyle={lineStyle}
+          onLineStyle={chooseLineStyle}
           onClose={() => setShowSettings(false)}
         />
       )}
