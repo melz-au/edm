@@ -67,7 +67,7 @@ configuration.
   `customers.id`). Unity Catalog foreign keys are informational and often not
   declared, so this helps there. Inferred links are drawn dashed.
 - Tables referenced from outside the selected schema appear as dashed "REF" nodes.
-- **Lines** in the sidebar draws relationships right-angled, curved or
+- **Connector lines** in **⚙ Settings** draws relationships right-angled, curved or
   straight. The choice is remembered in your browser.
 - The **scroll wheel** zooms the diagram in and out at the pointer; drag an
   empty part of the diagram to pan. **Scroll wheel: Pan** in **⚙ Settings** makes
@@ -91,7 +91,8 @@ The top of the sidebar has two buttons and a line showing where the diagram
 comes from:
 
 - **⚙ Settings** chooses the **Source** (Unity Catalog, Lakebase or Demo), the
-  **Catalog** and **Schema**, and what the **Scroll wheel** does. Choices apply
+  **Catalog** and **Schema**, the **Connector lines** (right-angled, curved or
+  straight) and what the **Scroll wheel** does. Choices apply
   as you make them. Clicking the source line under the buttons opens it too.
 - **Actions ▾** holds everything you do with a data model:
   - **Data model:** + New blank model, Open a data model…, Save as…,

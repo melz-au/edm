@@ -18,13 +18,16 @@ export default function SettingsDialog({
   onSchema,
   wheel,
   onWheel,
+  lineStyles,
+  lineStyle,
+  onLineStyle,
   onClose,
 }) {
   const ready = source === 'demo' || (source === 'uc' ? Boolean(catalog && schema) : Boolean(schema));
   return (
     <Modal
       title="Settings"
-      subtitle="Where the diagram's tables come from, and how the canvas moves"
+      subtitle="Where the diagram's tables come from, and how the canvas looks and moves"
       onClose={onClose}
       footer={
         <button className="btn primary" onClick={onClose}>
@@ -97,6 +100,24 @@ export default function SettingsDialog({
             </label>
           </section>
         )}
+
+        <section>
+          <h4>Connector lines</h4>
+          <div className="segmented">
+            {lineStyles.map((s) => (
+              <button key={s.id} className={lineStyle === s.id ? 'active' : ''} onClick={() => onLineStyle(s.id)}>
+                {s.label}
+              </button>
+            ))}
+          </div>
+          <p className="muted small">
+            {lineStyle === 'smoothstep'
+              ? 'Right-angled lines. Hold Shift while dragging a table to straighten its lines.'
+              : lineStyle === 'straight'
+                ? 'Straight lines from table to table.'
+                : 'Curved lines between tables.'}
+          </p>
+        </section>
 
         <section>
           <h4>Scroll wheel</h4>
