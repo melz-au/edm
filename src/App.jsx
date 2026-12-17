@@ -57,6 +57,8 @@ import {
   placeNodes,
   proposedTableId,
   setAttributeGlossary,
+  setColumnType,
+  renameEntity,
   removeEntity,
   excludeTable,
   includeTable,
@@ -1594,6 +1596,30 @@ export default function App() {
             else setEntityMeta(id, patch);
           }}
           onAttributeChange={(id, column, patch) => editProposal(setAttributeGlossary(proposal, scope, id, column, patch))}
+          physical={physical}
+          onRename={(id, name) => {
+            // Throws when the name can't be used; the page shows why.
+            const taken = (merged.model?.tables ?? []).filter((t) => t.id !== id && !t.external).map((t) => t.name);
+            const next = renameEntity(proposal, scope, id, name, taken);
+            if (next === proposal) return;
+            const newId = proposedTableId(scope, name.trim());
+            const positions = currentPositions();
+            if (positions[id]) {
+              positions[newId] = positions[id];
+              delete positions[id];
+            }
+            editProposal(next, positions);
+            if (selectedId === id) setSelectedId(newId);
+            setGlossaryAt((at) => (at.id === id ? { ...at, id: newId } : at));
+          }}
+          source={source}
+          onTypeChange={(id, column, type) => {
+            try {
+              editProposal(setColumnType(proposal, scope, source, id, column, type));
+            } catch (err) {
+              setNotice(`Could not change the data type: ${err.message}`);
+            }
+          }}
           onShowOnDiagram={(id) => {
             setPage('diagram');
             // The diagram has to be on screen before it can zoom to the table.

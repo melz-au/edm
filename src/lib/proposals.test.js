@@ -461,3 +461,32 @@ test('many imported packages fit: 21 copies of the sample package', async () => 
   }
   assert.equal(p.packages.length, 21);
 });
+
+test('setColumnType changes a proposed column to a checked type', async () => {
+  const { setColumnType } = await import('./proposals.js');
+  const base = upsertEntity(emptyProposal(), 'main.sales', { name: 'orders', comment: null, columns: [{ name: 'id', type: 'BIGINT', pk: true }, { name: 'tags', type: 'STRING' }] });
+  const next = setColumnType(base, 'main.sales', 'uc', 'main.sales.orders', 'tags', 'array<string>');
+  assert.equal(next.tables[0].columns[1].type, 'ARRAY<STRING>');
+  assert.equal(setColumnType(base, 'main.sales', 'uc', 'main.sales.orders', 'id', 'long').tables[0].columns[0].type, 'BIGINT');
+  assert.throws(() => setColumnType(base, 'main.sales', 'uc', 'main.sales.orders', 'tags', 'NVARCHAR(20)'), /isn’t a Databricks data type/);
+  assert.throws(() => setColumnType(base, 'main.sales', 'uc', 'main.sales.other', 'tags', 'INT'), /Only a proposed entity/);
+  assert.equal(setColumnType(base, 'maximo', 'lakebase', 'maximo.orders', 'tags', 'character varying(20)').tables[0].columns[1].type, 'varchar(20)');
+});
+
+test('renameEntity moves what is kept against the entity', async () => {
+  const { renameEntity, setMeta } = await import('./proposals.js');
+  let p = upsertEntity(emptyProposal(), 'main.s', { name: 'customer', comment: null, columns: [{ name: 'id', type: 'BIGINT', pk: true }] });
+  p = upsertEntity(p, 'main.s', { name: 'orders', comment: null, columns: [{ name: 'id', type: 'BIGINT', pk: true }, { name: 'customer_id', type: 'BIGINT', references: { table: 'main.s.customer', column: 'id' } }] });
+  p = setMeta(p, 'main.s', 'main.s.customer', { notes: 'kept' });
+  p = { ...p, glossary: { 'main.s.customer': { columns: { id: { definition: 'The key' } } } }, positions: { 'main.s.customer': { x: 1, y: 2 } } };
+  const next = renameEntity(p, 'main.s', 'main.s.customer', 'client', ['orders', 'customer']);
+  assert.deepEqual(next.tables.map((t) => t.name), ['client', 'orders']);
+  assert.equal(next.tables[1].columns[1].references.table, 'main.s.client');
+  assert.equal(next.meta['main.s.client'].notes, 'kept');
+  assert.equal(next.glossary['main.s.client'].columns.id.definition, 'The key');
+  assert.deepEqual(next.positions['main.s.client'], { x: 1, y: 2 });
+  assert.throws(() => renameEntity(p, 'main.s', 'main.s.customer', 'orders', ['orders', 'customer']), /already exists/);
+  assert.throws(() => renameEntity(p, 'main.s', 'main.s.customer', '2bad', []), /isn't a valid entity name/);
+  assert.throws(() => renameEntity(p, 'main.s', 'main.s.other', 'x', []), /Only a proposed entity/);
+  assert.equal(renameEntity(p, 'main.s', 'main.s.customer', 'customer', []), p);
+});

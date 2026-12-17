@@ -33,8 +33,19 @@ export const ATTRIBUTE_FIELDS = [
 ];
 const KEYS = ATTRIBUTE_FIELDS.map((f) => f.key);
 
-export const ATTRIBUTE_TYPES = ['Identifier', 'Foreign key', 'Code', 'Descriptive', 'Measure', 'Date/time', 'Flag'];
-export const DERIVATION_TYPES = ['Direct', 'Derived', 'Lookup', 'Aggregated', 'Constant', 'System generated'];
+// ISO/IEC 11179 representation terms: what kind of value an attribute holds.
+export const ATTRIBUTE_TYPES = [
+  'Identifier', 'Code', 'Name', 'Text', 'Indicator',
+  'Amount', 'Quantity', 'Number', 'Measure', 'Rate', 'Percent',
+  'Date', 'Time', 'Date Time', 'Binary Object',
+];
+// Options that were renamed: values saved under the old names read as the new ones.
+const RENAMED = {
+  derivationType: { Direct: 'Direct Mapping', Derived: 'Derived - Filtered Subtype' },
+  // Before ISO 11179 terms. A foreign key holds its parent's identifier.
+  attributeType: { 'Foreign key': 'Identifier', Descriptive: 'Text', Flag: 'Indicator', 'Date/time': 'Date Time' },
+};
+export const DERIVATION_TYPES = ['Direct Mapping', 'Derived - Filtered Subtype', 'Lookup', 'Aggregated', 'Constant', 'System generated'];
 
 const LIMIT = { short: 300, long: 4000, tables: 10_000, columns: 300 };
 const str = (v) => (typeof v === 'string' ? v.trim() : '');
@@ -45,7 +56,8 @@ export function cleanAttribute(a) {
   if (!a || typeof a !== 'object') return null;
   const out = {};
   for (const k of KEYS) {
-    const v = clip(k, a[k]);
+    let v = clip(k, a[k]);
+    if (RENAMED[k] && Object.hasOwn(RENAMED[k], v)) v = RENAMED[k][v];
     if (v) out[k] = v;
   }
   return Object.keys(out).length ? out : null;
@@ -119,17 +131,32 @@ export function moveGlossary(glossary, from, to) {
 
 const baseType = (type) => String(type ?? '').toLowerCase();
 
-/** What kind of attribute a column looks like, from its keys, type and name. */
+/**
+ * The ISO 11179 representation term a column looks like, from its type, name
+ * and keys. Names are read by their last word (the class word: _id, _code,
+ * _amt, …), as naming standards use it.
+ */
 export function inferAttributeType(column) {
   const t = baseType(column.type);
-  if (column.pk) return 'Identifier';
-  if (column.fk || column.references) return 'Foreign key';
-  if (/bool|bit\b/.test(t)) return 'Flag';
-  if (/date|time/.test(t)) return 'Date/time';
-  if (/(^|_)(code|cd|type|status)$/i.test(column.name)) return 'Code';
+  const n = String(column.name ?? '').toLowerCase();
+  const last = (re) => new RegExp(`(^|_)(${re})$`).test(n);
+  const numeric = /int|dec|num|float|double|real|money|serial/.test(t);
+  if (/bool|bit\b/.test(t) || /^(is|has|can|was)_/.test(n) || last('flag|flg|ind|indicator|yn')) return 'Indicator';
+  if (/timestamp|datetime/.test(t)) return 'Date Time';
+  if (/^date/.test(t)) return 'Date';
+  if (/^time|interval/.test(t)) return 'Time';
+  if (last('code|cd|type|status|class|subclass|category|cat')) return 'Code';
+  if (column.pk || column.fk || column.references || /uuid/.test(t) || last('id|key|uuid|guid|sk')) return 'Identifier';
+  if (/binary|bytea|blob|image/.test(t)) return 'Binary Object';
+  if (last('name|nm|title|label')) return 'Name';
+  if (last('pct|percent|percentage')) return 'Percent';
+  if (last('rate|ratio')) return 'Rate';
+  if (numeric && last('amount|amt|cost|price|total|balance|fee|value|val|revenue|sales')) return 'Amount';
+  if (numeric && last('qty|quantity|count|cnt|units')) return 'Quantity';
+  if (last('number|num|no|nbr')) return 'Number';
   if (/dec|numeric|money|float|double|real/.test(t)) return 'Measure';
-  if (/(amount|amt|qty|quantity|count|cost|price|total|rate)$/i.test(column.name) && /int|num|dec/.test(t)) return 'Measure';
-  return 'Descriptive';
+  if (numeric) return 'Number';
+  return 'Text';
 }
 
 /**
@@ -176,7 +203,7 @@ export function glossaryEntry({ table, glossary, meta, derivations = {}, relatio
       sourceAttribute: d?.sources?.length ? { value: d.sources.map((s) => `${labelOf(s.table)}.${s.column}`).join(', '), from: 'model' } : null,
       authoritativeSource: entitySource.value ? { value: entitySource.value, from: 'inferred' } : null,
       attributeType: { value: inferAttributeType(c), from: 'inferred' },
-      derivationType: { value: d ? 'Derived' : lookup ? 'Lookup' : 'Direct', from: 'inferred' },
+      derivationType: { value: d ? 'Derived - Filtered Subtype' : lookup ? 'Lookup' : 'Direct Mapping', from: 'inferred' },
       derivationRule: d?.rule ? { value: d.rule, from: 'model' } : null,
       lookupTable: lookup ? { value: labelOf(lookup), from: 'inferred' } : null,
       defaultRule: null,

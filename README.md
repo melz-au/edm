@@ -321,6 +321,36 @@ opens the same screen at that entity.)
   source, lookup table, default rule, derivation rule), then its business
   definition and notes as blocks. **↑**/**↓** step through the attributes;
   **Esc** or **⇥** closes the peek.
+- **Renaming an entity:** click the page title to rename it (Enter or click
+  away to keep it, Esc to cancel).
+  - In the physical view, a proposed entity's title is its table name. Renaming
+    it carries the new name through its relationships, layout, groups,
+    derivations and glossary, and the generated DDL. A name already used in the
+    schema is refused.
+  - In the logical and conceptual views, and for tables from the schema, the
+    title is the **Business name**, which those views show as the entity's
+    label. Tables from the schema keep their table name, since that comes from
+    the source.
+  - The **Table name** and **Business name** properties can also be edited.
+- **Data types:** a proposed entity's data types can be changed from the
+  attributes table or the attribute's peek. The picker lists only types
+  Databricks SQL supports, grouped as:
+  - Numeric: `BIGINT`, `INT`, `SMALLINT`, `TINYINT`, `DECIMAL(p,s)`, `DOUBLE`,
+    `FLOAT`.
+  - Text: `STRING`, `VARCHAR(n)`, `CHAR(n)`.
+  - Date and time: `DATE`, `TIMESTAMP`, `TIMESTAMP_NTZ`.
+  - Other: `BOOLEAN`, `BINARY`, `VARIANT`.
+  - Complex: `ARRAY<…>`, `MAP<…, …>`, `STRUCT<…>`.
+
+  Types that take sizes open a small form (precision and scale, length, element
+  type, key and value types, or fields) with a preview. You can also type a type
+  such as `DECIMAL(18,2)` or `array<string>`. It is checked (for example
+  `DECIMAL` precision is 1–38 and the scale is no more than the precision),
+  written the standard way, and other databases' types such as `NVARCHAR` are
+  refused. Lakebase models list PostgreSQL types instead.
+
+  The diagram's entity editor checks types the same way. Columns of tables from
+  the schema keep the source's types.
 
 Blank fields show what the model suggests, in grey italics. Set your own to replace it:
 
@@ -329,10 +359,33 @@ Blank fields show what the model suggests, in grey italics. Set your own to repl
 | Business definition | The column comment |
 | Source system attribute | A derivation's source columns |
 | Authoritative source | The entity's authoritative source, or its schema |
-| Attribute type | Keys, data type and name: Identifier, Foreign key, Code, Descriptive, Measure, Date/time or Flag |
-| Derivation type | Derived, Lookup or Direct |
+| Attribute type | The ISO 11179 representation term the data type, keys and name suggest (see below) |
+| Derivation type | Derived - Filtered Subtype, Lookup or Direct Mapping |
 | Derivation rule | The derivation's rule |
 | Lookup table | The table a foreign key points to |
+
+**Attribute types** are ISO/IEC 11179 representation terms: what kind of value
+an attribute holds. Blank ones are suggested from the data type, keys and the
+column name's last word (its class word, such as `_id`, `_code` or `_amt`).
+
+| Attribute type | Holds | Suggested for |
+| --- | --- | --- |
+| Identifier | A value that identifies one thing | Keys (foreign keys hold their parent's identifier), `_id`, `_key`, UUIDs |
+| Code | A value from a fixed list | `_code`, `_cd`, `_type`, `_status`, `class`, `subclass`, `category` |
+| Name | What something is called | `_name`, `_title`, `_label` |
+| Text | Free text | Other text columns |
+| Indicator | Yes or no | Booleans, `is_…`, `has_…`, `_flag`, `_ind` |
+| Amount | Money | Numbers ending `_amount`, `_amt`, `_price`, `_cost`, `_total`, `_balance` |
+| Quantity | A count of things | Numbers ending `_qty`, `_quantity`, `_count` |
+| Number | A number that isn't a measurement, or a reference number | `_number`, `_no`, `_nbr`, other whole numbers |
+| Measure | A measurement | Other decimal numbers |
+| Rate | A ratio between two things | `_rate`, `_ratio` |
+| Percent | A percentage | `_pct`, `_percent` |
+| Date, Time, Date Time | When | `DATE`, `TIME`/`INTERVAL`, `TIMESTAMP` columns |
+| Binary Object | Files, images and other bytes | `BINARY` columns |
+
+Types chosen before these terms are shown with the new names: Foreign key as
+Identifier, Descriptive as Text, Flag as Indicator and Date/time as Date Time.
 
 Some fields are stored elsewhere in the model, so each is kept in one place only:
 
