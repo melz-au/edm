@@ -41,6 +41,13 @@ configuration.
   - **Conceptual:** entities and relationships only. Pure junction tables
     (whose primary key is made up of foreign keys to exactly two other tables)
     collapse into many-to-many relationships.
+
+  Switching level keeps your layout: tables stay where you put them and the
+  view doesn't move. The same goes for changing the columns shown, turning
+  inferred relationships on or off, and the schema reloading. A junction table
+  hidden in the conceptual view comes back in its place, and is saved there.
+  Only the re-layout button (⟲), closing the model, starting a blank one or
+  opening another schema lay the tables out afresh.
 - A composite primary key's columns are numbered **PK1**, **PK2**… in the
   order the key is declared (column order when the source doesn't say); a
   single-column key is just **PK**.

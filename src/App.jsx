@@ -337,7 +337,8 @@ export default function App() {
     setEditing(null);
     setMenu(null);
     setRelEdit(null);
-    nextPositions.current = null;
+    nextPositions.current = { fresh: true };
+    hiddenPositions.current = {};
   }, [source, scope]);
 
   // A saved model chosen from the list of all models opens once its schema is on the canvas.
@@ -402,7 +403,8 @@ export default function App() {
       // Already blank: start over.
       setProposal(emptyProposal());
       setSelectedId(null);
-      nextPositions.current = null;
+      nextPositions.current = { fresh: true };
+      hiddenPositions.current = {};
     } else {
       setCanvas({ source: 'blank', catalog: '', schema: '' });
     }
@@ -531,8 +533,22 @@ export default function App() {
       columnMode,
       viewport: box && { width: box.width, height: box.height },
     });
-    const known = nextPositions.current;
+    let known = nextPositions.current;
     nextPositions.current = null;
+    if (known?.fresh) known = null;
+    else if (!known) {
+      // A redraw nobody placed (another model level, columns shown, inferred
+      // relationships, the schema reloaded): tables already on the canvas stay
+      // where the user put them, and the view doesn't move. Tables the new view
+      // hides keep their place for when they come back.
+      const live = new Set(rf.getNodes().filter((n) => !isGroupNode(n)).map((n) => n.id));
+      if (graph.nodes.some((n) => live.has(n.id))) {
+        const ids = new Set((merged.model?.tables ?? []).map((t) => t.id));
+        const positions = Object.fromEntries(Object.entries(currentPositions()).filter(([id]) => ids.has(id)));
+        hiddenPositions.current = positions;
+        known = { positions, keepViewport: true };
+      }
+    }
     // Tables stay selected when the diagram is laid out again.
     const selected = new Set(rf.getNodes().filter((n) => n.selected).map((n) => n.id));
     const placed = known ? placeNodes(graph.nodes, known.positions) : graph.nodes;
@@ -545,10 +561,11 @@ export default function App() {
         requestAnimationFrame(() => rf.fitView({ nodes: fitTo, padding: 0.2, duration: 400, maxZoom: 1.2 })),
       );
     } else if (!known?.keepViewport) requestAnimationFrame(() => rf.fitView({ padding: 0.06, duration: 300 }));
-  }, [view, columnMode, rf, setNodes]);
+  }, [view, columnMode, rf, setNodes, merged]);
 
   const autoLayout = () => {
-    nextPositions.current = null;
+    nextPositions.current = { fresh: true };
+    hiddenPositions.current = {};
     layout();
     if (savedModel || proposal.tables.length) {
       setDirty(true);
@@ -623,7 +640,13 @@ export default function App() {
     }, 30);
   };
 
-  const currentPositions = () => Object.fromEntries(rf.getNodes().filter((n) => !isGroupNode(n)).map((n) => [n.id, { ...n.position }]));
+  // Tables the current level hides (junction tables in the conceptual view) keep
+  // their last position, so they come back where they were and are saved there.
+  const hiddenPositions = useRef({});
+  const currentPositions = () => ({
+    ...hiddenPositions.current,
+    ...Object.fromEntries(rf.getNodes().filter((n) => !isGroupNode(n)).map((n) => [n.id, { ...n.position }])),
+  });
   // Removed tables keep their last position, so they come back where they were.
   const removedPositions = () =>
     Object.fromEntries((proposal.excluded ?? []).filter((id) => proposal.positions?.[id]).map((id) => [id, proposal.positions[id]]));
@@ -860,6 +883,7 @@ export default function App() {
   const openModel = (row) => {
     setEditing(null);
     nextPositions.current = { positions: row.content.positions ?? {} };
+    hiddenPositions.current = { ...(row.content.positions ?? {}) };
     setProposal(validateProposal(row.content));
     setSavedModel(row);
     setDirty(false);
@@ -869,6 +893,7 @@ export default function App() {
   const restoreVersion = (v) => {
     setEditing(null);
     nextPositions.current = { positions: v.content.positions ?? {} };
+    hiddenPositions.current = { ...(v.content.positions ?? {}) };
     setProposal(validateProposal(v.content));
     setDirty(true);
     setNotice(`Restored version ${v.version} of ${v.name}. Save to make it the current version.`);
@@ -911,6 +936,7 @@ export default function App() {
     }
     setEditing(null);
     nextPositions.current = { positions: content.positions };
+    hiddenPositions.current = { ...(content.positions ?? {}) };
     setProposal(content);
     setSavedModel(null);
     setDirty(true);
@@ -927,7 +953,8 @@ export default function App() {
 
   const closeModel = () => {
     setEditing(null);
-    nextPositions.current = null;
+    nextPositions.current = { fresh: true };
+    hiddenPositions.current = {};
     setProposal(emptyProposal());
     setSavedModel(null);
     setDirty(false);
@@ -1744,13 +1771,21 @@ export default function App() {
             <label className="label">Model</label>
             <div className="segmented">
               {LEVELS.map((l) => (
-                <button key={l.id} className={level === l.id ? 'active' : ''} onClick={() => setLevel(l.id)}>
+                <button
+                  key={l.id}
+                  className={level === l.id ? 'active' : ''}
+                  onClick={() => setLevel(l.id)}
+                >
                   {l.label}
                 </button>
               ))}
             </div>
             <label className="check">
-              <input type="checkbox" checked={infer} onChange={(e) => setInfer(e.target.checked)} />
+              <input
+                type="checkbox"
+                checked={infer}
+                onChange={(e) => setInfer(e.target.checked)}
+              />
               Infer relationships from column names
             </label>
             <label className="label" htmlFor="columns">{physical ? 'Columns' : 'Attributes'}</label>
