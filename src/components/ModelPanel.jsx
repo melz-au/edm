@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import Modal from './Modal.jsx';
 import { api } from '../lib/api.js';
 
@@ -195,7 +195,7 @@ function HistoryDialog({ model, onRestore, onClose }) {
  * Sidebar section for the data model of the current schema: proposed
  * entities, and saving, opening and versioning models in Lakebase.
  */
-export default function ModelPanel({
+function ModelPanel({
   source,
   scope,
   canSave,
@@ -204,24 +204,17 @@ export default function ModelPanel({
   dirty,
   entityCount,
   getContent,
-  onOpen,
   onSaved,
   onRestore,
   onClose,
   onAddEntity,
-  onGenerateDdl,
-  onImportDtsx,
-  onImportSsas,
   packages = [],
   onOpenPackage,
   onImport,
   confirmDiscard,
-  autosave,
-  onAutosaveChange,
   revision,
   paused,
-}) {
-  const [models, setModels] = useState([]);
+}, ref) {
   const importRef = useRef(null);
   const [dialog, setDialog] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -236,24 +229,8 @@ export default function ModelPanel({
     setAutoBlocked(null);
   }, [saved?.id]);
 
-  const refresh = useCallback(() => {
-    if (!canSave || !scope) return setModels([]);
-    api.models(source, scope).then(setModels).catch((err) => setError(err.message));
-  }, [canSave, source, scope]);
-  useEffect(refresh, [refresh]);
   // An import message belongs to the schema it was made in.
   useEffect(() => setImported(null), [source, scope]);
-
-  const open = async (id) => {
-    if (!confirmDiscard()) return;
-    setError(null);
-    if (!id) return onClose();
-    try {
-      onOpen(await api.model(id));
-    } catch (err) {
-      setError(err.message);
-    }
-  };
 
   const save = async ({ auto = false } = {}) => {
     if (!saved) return setDialog('saveAs');
@@ -271,7 +248,6 @@ export default function ModelPanel({
       onSaved(row, { auto, content });
       if (auto) setAutoSavedAt(Date.now());
       else setAutoBlocked(null);
-      refresh();
     } catch (err) {
       if (auto) setAutoBlocked(err.message);
       else setError(err.message);
@@ -282,18 +258,17 @@ export default function ModelPanel({
 
   // Saves a saved model a moment after the edits stop.
   useEffect(() => {
-    if (!autosave || !canSave || !saved || !dirty || busy || paused || autoBlocked) return;
+    if (!canSave || !saved || !dirty || busy || paused || autoBlocked) return;
     const timer = setTimeout(() => save({ auto: true }), AUTOSAVE_DELAY);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autosave, canSave, saved?.id, saved?.version, dirty, revision, busy, paused, autoBlocked]);
+  }, [canSave, saved?.id, saved?.version, dirty, revision, busy, paused, autoBlocked]);
 
   const saveAs = async ({ name, description }) => {
     const row = await api.createModel({ name, description, source, scope, content: getContent() });
     setDialog(null);
     setSaveAsInitial(null);
     onSaved(row);
-    refresh();
   };
 
   // Renames the model: only its name and description change (no new version), so
@@ -302,7 +277,6 @@ export default function ModelPanel({
     const row = await api.renameModel(saved.id, { name: name.trim(), description: description === undefined ? undefined : description?.trim() || null });
     setDialog(null);
     onSaved({ ...saved, name: row.name, description: row.description }, { content: saved.content, renamed: true });
-    refresh();
   };
 
   const remove = async () => {
@@ -311,7 +285,6 @@ export default function ModelPanel({
     try {
       await api.deleteModel(saved.id);
       onClose();
-      refresh();
     } catch (err) {
       setError(err.message);
     }
@@ -337,7 +310,7 @@ export default function ModelPanel({
       if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new Error('not a data model');
       const result = onImport(doc);
       setImported(result);
-      // Go straight to saving it, so it shows in the Data model list.
+      // Go straight to saving it, so it can be opened again later.
       if (result.ok && canSave) {
         setSaveAsInitial({ name: result.name ?? file.name.replace(/\.json$/i, ''), description: result.description });
         setDialog('saveAs');
@@ -349,21 +322,20 @@ export default function ModelPanel({
     }
   };
 
-  const canDelete = saved && (me?.isSteward || saved.created_by?.toLowerCase() === (me?.user ?? '').toLowerCase());
+  useImperativeHandle(ref, () => ({
+    saveAs: () => setDialog('saveAs'),
+    rename: () => setDialog('rename'),
+    history: () => setDialog('history'),
+    remove,
+    exportJson,
+    importJson: () => importRef.current?.click(),
+  }));
+
+  const autoOn = saved && !autoBlocked;
 
   return (
     <section className="model-panel">
-      <label className="label" htmlFor="data-model">Data model</label>
-      {canSave && (
-        <select id="data-model" value={saved?.id ?? ''} onChange={(e) => open(e.target.value && Number(e.target.value))}>
-          <option value="">{saved ? 'Close model (schema only)' : 'Unsaved model'}</option>
-          {models.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.name} ({m.entity_count} proposed)
-            </option>
-          ))}
-        </select>
-      )}
+      <div className="label">Data model</div>
       <div className="model-panel__status small">
         {saved ? (
           <>
@@ -372,9 +344,9 @@ export default function ModelPanel({
         ) : (
           <span className="muted">Not saved</span>
         )}
-        {dirty && !(autosave && saved && !autoBlocked) && <span className="tag warn">unsaved changes</span>}
-        {saved && autosave && !autoBlocked && (busy || dirty) && <span className="tag">saving…</span>}
-        {saved && autosave && !autoBlocked && !busy && !dirty && autoSavedAt && (
+        {dirty && !autoOn && <span className="tag warn">unsaved changes</span>}
+        {autoOn && (busy || dirty) && <span className="tag">saving…</span>}
+        {autoOn && !busy && !dirty && autoSavedAt && (
           <span className="tag ok" title="Saved automatically">auto-saved {clock(autoSavedAt)}</span>
         )}
         <div className="muted">
@@ -384,38 +356,19 @@ export default function ModelPanel({
       </div>
       <div className="model-panel__actions">
         <button className="btn small primary" onClick={onAddEntity}>+ Propose entity</button>
-        {canSave && (
-          <button className="btn small" disabled={busy || (saved && !dirty)} onClick={() => save()}>
-            {busy ? 'Saving…' : 'Save'}
-          </button>
-        )}
-        {canSave && (
-          <button className="btn small" onClick={() => setDialog('saveAs')}>Save as…</button>
-        )}
       </div>
-      <div className="model-panel__links small">
-        <button className="link" onClick={onGenerateDdl} disabled={!entityCount}>Generate DDL</button>
-        <button className="link" onClick={onImportDtsx} title="Propose entities and relationships from an SSIS package">Import SSIS (.dtsx)</button>
-        <button className="link" onClick={onImportSsas} title="Propose entities, relationships and calculated columns from an Analysis Services model (.bim, .asdatabase, .xmla, .dsv, .cube, .dim)">Import SSAS model</button>
-        <button className="link" onClick={exportJson}>Export JSON</button>
-        <button className="link" onClick={() => importRef.current?.click()}>Import JSON</button>
-        <input
-          ref={importRef}
-          type="file"
-          accept=".json,application/json"
-          hidden
-          onChange={(e) => importJson(e.target.files?.[0])}
-          aria-label="Import a data model JSON file"
-        />
-        {saved && canSave && <button className="link" onClick={() => setDialog('rename')} title="Change the model's name and description">Rename</button>}
-        {saved && <button className="link" onClick={() => setDialog('history')}>History</button>}
-        {canDelete && <button className="link danger" onClick={remove}>Delete</button>}
-      </div>
-      {canSave && (
-        <label className="check small" title="Save a saved model automatically a moment after each change">
-          <input type="checkbox" checked={autosave} onChange={(e) => onAutosaveChange(e.target.checked)} />
-          Auto-save{!saved && autosave ? ' (after the first Save as…)' : ''}
-        </label>
+      <input
+        ref={importRef}
+        type="file"
+        accept=".json,application/json"
+        hidden
+        onChange={(e) => importJson(e.target.files?.[0])}
+        aria-label="Import a data model JSON file"
+      />
+      {!saved && canSave && (dirty || entityCount > 0) && (
+        <div className="muted small">
+          Not saved yet: use <strong>Actions → Save as…</strong> to keep it. After that, every change saves automatically.
+        </div>
       )}
       {autoBlocked && (
         <div className="error inline">
@@ -479,3 +432,5 @@ export default function ModelPanel({
     </section>
   );
 }
+
+export default forwardRef(ModelPanel);
