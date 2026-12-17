@@ -709,65 +709,6 @@ example:
 - invalid and badly formatted emails
 - mixed date formats
 
-**Write-back to source systems.** Fixing data in the warehouse alone leaves the
-source system wrong. When a table's checks fail, **Data quality → Propose
-corrections for the source system** turns the failures into corrections that
-can be sent back through the source system's API. The app never calls the
-source system itself; it proposes, a steward approves, and an integration you
-own sends the approved changes from an **outbox**.
-
-Each correction is classed by how safe it is to send without a person looking
-at it:
-
-| Class | Examples | Can be sent |
-| --- | --- | --- |
-| **Safe** | Trimmed spaces, approved code mappings (`Vic.` → `VIC`), spelling variants, `+61 4…` → `04…` laid out like the column's other numbers, `.0` removed from Excel exports, lower-case emails | Preselected |
-| **Review** | Close code guesses (`Resi` → `RES`), likely day/month swaps, email domain typos (`.con` → `.com`), a lost leading zero, a missing area code | Opt in per group |
-| **Manual** | Duplicates, future dates, broken references, invalid dates, scientific notation | Never; listed for follow-up |
-
-Corrections keep the source's own vocabulary: a mapped value is written back as
-the spelling the source uses most for that code, not the standard code.
-
-1. Choose the **record key** (defaults to the primary key, or the unique column
-   with the fewest failures), the HTTP **method** (`PATCH`, `PUT` or `POST`)
-   and the **path template**, e.g. `/customers/{CUST_NO}`. Rows whose key is
-   missing or repeated with different values are left out.
-2. Pick the groups to send and submit. This creates a **change request** like
-   any other, so the same approval rules apply. The server rebuilds the
-   corrections itself; the browser can't add values of its own.
-3. When a steward approves, the source rows are read again. Corrections whose
-   value changed since the proposal are dropped as stale, and the rest become
-   one outbox entry per record:
-
-   ```json
-   {
-     "method": "PATCH",
-     "path": "/customers/C10042",
-     "record_key": { "CUST_NO": "C10042" },
-     "body": {
-       "set":    { "STATE": "VIC", "EMAIL": "jo@example.com" },
-       "expect": { "STATE": "Vic.", "EMAIL": "Jo@Example.com" },
-       "fixes":  { "STATE": "standardise_code", "EMAIL": "email_case" }
-     }
-   }
-   ```
-
-   `expect` holds the old values, so the integration (or the source API) can
-   refuse an update if the record changed in the meantime.
-
-The **Write-back** tab (stewards only) lists the outbox by status (`pending`,
-`sent`, `failed`, `cancelled`), with JSON and CSV exports. Personal data is
-masked on screen but kept in exports. To send the changes, an integration
-either:
-
-- calls `GET /api/writeback/outbox/export?format=json&status=pending`, sends
-  each entry, then reports back with `POST /api/writeback/outbox/ack`
-  (`{ids, status: "sent" | "failed" | "cancelled", response}`); or
-- reads and updates `refdata.writeback_outbox` in Lakebase directly.
-
-Sent entries are never changed again, and each sent or failed report
-increments `attempts`.
-
 **Reference data.** Any categorical field can become a managed **code set**:
 *Create code set* reads all of the column's distinct values. Review the codes,
 add labels and descriptions, and submit. The **Reference data** tab lists code
@@ -868,7 +809,6 @@ which is created on first use:
 | `setting`, `publish_log` | Unity Catalog publish settings and run history |
 | `dq_rule` | Data quality rules per table, with their latest result |
 | `data_model`, `data_model_version` | Saved data models (proposed entities and diagram layout per schema) and every saved version |
-| `writeback_outbox` | Approved corrections waiting to be sent to a source system, with their API payload and status |
 | `change_request` | Every proposed change, its status and review |
 | `audit_log` | Every applied change with before/after JSON |
 
@@ -948,8 +888,6 @@ server/   Express: serves dist/ and the /api endpoints
   ucpublish.js     publishes reference data to Unity Catalog as Delta tables
   dq.js            data quality rule suggestions and check SQL (Postgres and Databricks SQL)
   dqstore.js       stores data quality rules and runs them
-  corrections.js   proposes fixes for failing values, classed safe / review / manual
-  writeback.js     write-back proposals, approval handler and the outbox
   datamodels.js    saved data models and their versions (Lakebase)
 src/lib/modelLevels.js  physical → logical → conceptual transforms
 src/lib/proposals.js    proposed entities: validation, merging into the ERD, placement (shared with the server)
@@ -980,10 +918,6 @@ app.yaml  Databricks Apps entry point (npm run start)
 | `GET /api/dq/suggest?system=&schema=&table=` | Profile a table and suggest data quality rules |
 | `GET/POST /api/dq/rules` · `DELETE /api/dq/rules/:id` | List, add or remove a table's rules |
 | `POST /api/dq/run` · `GET /api/dq/summary?system=&prefix=` | Run a table's rules; scores per table |
-| `GET /api/writeback/proposals?system=&schema=&table=&key=` | Corrections for a table's failing checks, grouped by fix and safety |
-| `GET /api/writeback/outbox?status=` · `GET …/outbox/counts` | Outbox entries (stewards; PII masked) and counts by status |
-| `GET /api/writeback/outbox/export?format=json\|csv&status=` | Outbox export with real values (stewards) |
-| `POST /api/writeback/outbox/ack` | Mark entries `sent`, `failed` or `cancelled` (`{ids, status, response}`, stewards) |
 | `GET /api/models?source=&scope=` · `GET /api/models/:id` | Saved data models for a schema (`main.sales`, `maximo`, `demo.retail`); one model with its content |
 | `POST /api/models` · `PUT /api/models/:id` · `DELETE /api/models/:id` | Create (`{name, description, source, scope, content}`), save a new version (`{…, version}`; 409 if someone saved in between) or delete |
 | `GET /api/models/:id/versions[/:version]` | A model's saved versions |

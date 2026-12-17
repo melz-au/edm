@@ -51,14 +51,6 @@ export const api = {
   dqRun: (system, table) => post('dq/run', { system, catalog: table.catalog, schema: table.schema, table: table.name }),
   dqSummary: (system, prefix) => get('dq/summary', { system, prefix }),
 
-  // Write-back to source systems.
-  writebackProposals: (system, table, { key, areaCode } = {}) =>
-    get('writeback/proposals', { system, catalog: table.catalog, schema: table.schema, table: table.name, key, areaCode }),
-  outbox: (params) => get('writeback/outbox', params),
-  outboxCounts: () => get('writeback/outbox/counts'),
-  outboxAck: (ids, status, response) => post('writeback/outbox/ack', { ids, status, response }),
-  outboxExportUrl: (format, status = 'pending') => `./api/writeback/outbox/export?format=${format}&status=${status}`,
-
   // Saved data models. `scope` as scopeName() in proposals.js.
   models: (source, scope) => get('models', { source, scope }),
   allModels: () => get('models'),
