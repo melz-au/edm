@@ -70,7 +70,7 @@ configuration.
 - **Lines** in the sidebar draws relationships right-angled, curved or
   straight. The choice is remembered in your browser.
 - The **scroll wheel** zooms the diagram in and out at the pointer; drag an
-  empty part of the diagram to pan. **Scroll wheel: Pan** in the sidebar makes
+  empty part of the diagram to pan. **Scroll wheel: Pan** in **⚙ Settings** makes
   the wheel pan instead (handy on a trackpad). The choice is remembered in your
   browser.
 - **Esc** closes one thing at a time, the most recently opened: a dialog, the
@@ -85,19 +85,39 @@ configuration.
   SQL warehouse, so this needs one, like profiling. The demo schema has no
   data, so it shows a few made-up rows, labelled as such.
 
+## Sidebar: Actions and Settings
+
+The top of the sidebar has two buttons and a line showing where the diagram
+comes from:
+
+- **⚙ Settings** chooses the **Source** (Unity Catalog, Lakebase or Demo), the
+  **Catalog** and **Schema**, and what the **Scroll wheel** does. Choices apply
+  as you make them. Clicking the source line under the buttons opens it too.
+- **Actions ▾** holds everything you do with a data model:
+  - **Data model:** + New blank model, Open a data model…, Save as…,
+    Rename…, History…, Close model
+  - **Generate:** Generate DDL, Profile data
+  - **Import and export:** Import JSON…, Export JSON, Import SSIS (.dtsx)…,
+    Import SSAS model…
+  - **Delete model…**, for the model's creator or a data steward
+
+  Items that don't apply yet are greyed out or hidden; arrow keys move
+  through the menu and Esc closes it.
+
 ## Data models and proposed entities
 
-**+ New blank model** at the top of the sidebar starts a data model that isn't
+**+ New blank model** in the **Actions** menu starts a data model that isn't
 tied to any schema: an empty canvas for designing from scratch. Propose
 entities on it (right-click the canvas, **+ Propose entity**, **Import SSIS
 (.dtsx)**, **Import SSAS model** or **Import JSON**) and save it like any other model; it is listed
 under *Blank models*. It uses Unity Catalog (Spark SQL) types and DDL. Choosing
-a schema in the pickers doesn't replace a blank canvas; use **Show … on the
+a schema in Settings doesn't replace a blank canvas; use **Show … on the
 canvas** for that. Tables from a schema can't be added to a blank model.
 
-**Open a data model** at the top of the sidebar lists every saved model,
-grouped by source and schema. Choosing one moves the pickers to its schema
-and opens it there, so you don't have to find the schema first.
+**Open a data model…** in the **Actions** menu lists every saved model, grouped
+by source and schema (the one on screen first), with a search box. Choosing one
+moves to its schema and opens it there, so you don't have to find the schema
+first.
 
 You can design new tables on top of a schema's ERD and save the result as a
 **data model**:
@@ -231,25 +251,25 @@ You can design new tables on top of a schema's ERD and save the result as a
    its source columns, and the columns the expression reads are added to their
    own tables (not the expression).
 9. **Browse other schemas.** Once a data model is in use (it has changes or
-   is saved), the Catalog and Schema pickers only change the table list in the
+   is saved), the Catalog and Schema in **⚙ Settings** only change the table list in the
    sidebar: the canvas keeps the data model. While you browse another schema,
    **+ Add** puts one of its tables into the model, next to the tables already
    there and with the relationships between them. The table is shown with its
    schema name. **Remove from model** takes it out again. **Show … on the
    canvas** draws the schema you are browsing instead, asking first if there
    are unsaved changes. With no data model in use, the canvas follows the
-   pickers as before. Tables can only be added from the model's own source
+   Settings as before. Tables can only be added from the model's own source
    (Unity Catalog or Lakebase).
 10. **Save as…** stores the model in Lakebase with a name and description:
    the proposed entities, drawn relationships, cardinalities, the tables left
    out or added from other schemas, entity descriptions and notes, groups,
-   derived columns, and where every table sits on the diagram. **Save**
-   stores a new version. Dragging tables or re-running the layout counts as a
-   change.
+   derived columns, and where every table sits on the diagram. There is no
+   Save button: after the first **Save as…** every change saves
+   automatically. Dragging tables or re-running the layout counts as a change.
 
    **Renaming a model:** click the open model's name in the Data model panel
-   to rename it in place (Enter keeps it, Esc cancels). **Rename** in the
-   panel's links changes the name and description together.
+   to rename it in place (Enter keeps it, Esc cancels). **Actions → Rename…**
+   changes the name and description together.
    - Only the name and description change: there's no new version or History
      entry, and unsaved edits on the diagram stay unsaved.
    - A rename doesn't conflict with saves others have made since you opened
@@ -257,15 +277,14 @@ You can design new tables on top of a schema's ERD and save the result as a
    - Names are unique per schema (and among blank models). A taken name is
      refused with a message.
 
-   **Auto-save** (on by default, under the buttons) saves a saved model about
+   **Auto-save** (always on) saves a saved model about
    two seconds after your last change; the status shows *saving…* and then
    *auto-saved* with the time. A new model needs one **Save as…** first, to
    give it a name. Each auto-save gets a new version number, but a run of
    auto-saves by the same person within 30 minutes is kept as one entry in
    **History** (marked *auto-saved*). If someone else saved the model after
    you opened it, auto-save stops and says so instead of overwriting their
-   work. Untick **Auto-save** to save only when you choose; the setting is
-   remembered in your browser.
+   work; **Try again** resumes it.
 
 ### Import from an SSIS package (.dtsx)
 
@@ -600,7 +619,7 @@ Lakebase. **Import JSON** opens an exported model as unsaved changes. If it was
 made for another schema or source (say Lakebase `water_star`, imported into
 Unity Catalog `main.water_star`), its tables are moved onto the open schema. Only the model's creator or a data steward can delete it.
 
-**Generate DDL** (sidebar, or **DDL** on one selected entity) writes the
+**Generate DDL** (**Actions** menu, or **DDL** on one selected entity) writes the
 `CREATE TABLE` script for the proposed entities, to copy or download as
 `.sql`. The dialect follows the source:
 
@@ -633,7 +652,7 @@ mostly-unique text, amounts, coordinates and dates are skipped. Names like
 directly; Unity Catalog tables need a SQL warehouse (see below). The limit on
 distinct values is 50, configurable with `ERD_CATEGORICAL_MAX_DISTINCT`.
 
-**Detect personal data (PII).** The same profiling pass (sidebar **Profile
+**Detect personal data (PII).** The same profiling pass (**Actions → Profile
 data**) flags columns holding personal data with a red **PII** badge. It uses
 two kinds of evidence:
 

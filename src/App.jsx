@@ -18,6 +18,9 @@ import CodeMappingDialog from './components/CodeMappingDialog.jsx';
 import MasterDataEditor from './components/MasterDataEditor.jsx';
 import { starterEntity } from './components/EntityEditor.jsx';
 import ModelPanel from './components/ModelPanel.jsx';
+import ActionsMenu from './components/ActionsMenu.jsx';
+import OpenModelDialog from './components/OpenModelDialog.jsx';
+import SettingsDialog from './components/SettingsDialog.jsx';
 import StarPanel from './components/StarPanel.jsx';
 import DdlDialog from './components/DdlDialog.jsx';
 import RelationshipEditor from './components/RelationshipEditor.jsx';
@@ -216,21 +219,10 @@ export default function App() {
   const [dirty, setDirty] = useState(false);
   // Counts edits, so auto-save waits until the edits stop.
   const [revision, setRevision] = useState(0);
-  const [autosave, setAutosave] = useState(() => {
-    try {
-      return localStorage.getItem('erd.autosave') !== 'off';
-    } catch {
-      return true;
-    }
-  });
-  const chooseAutosave = (on) => {
-    setAutosave(on);
-    try {
-      localStorage.setItem('erd.autosave', on ? 'on' : 'off');
-    } catch {
-      // Storage may be unavailable; the choice still applies now.
-    }
-  };
+  const modelPanel = useRef(null);
+  // The Settings and Open a data model dialogs.
+  const [showSettings, setShowSettings] = useState(false);
+  const [showOpen, setShowOpen] = useState(false);
   // Node positions for the next layout: saved ones, or the current ones while editing.
   const nextPositions = useRef(null);
   // The proposed entity open in the panel editor: { name, isNew, before } (before = state to restore on discard).
@@ -351,12 +343,6 @@ export default function App() {
     setPendingModel(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingModel, source, scope]);
-  const [allModels, setAllModels] = useState([]);
-  useEffect(() => {
-    if (!config?.sources.refdata?.available) return;
-    api.allModels().then(setAllModels).catch(() => {});
-  }, [config, savedModel?.id, savedModel?.name]);
-
   /**
    * Opens any saved model: the pickers move to its schema, the canvas follows
    * them (no model is in use any more), and the model opens when it gets there.
@@ -381,6 +367,11 @@ export default function App() {
       // A blank model goes straight onto the canvas; the pickers keep browsing.
       if (src === 'blank') {
         setCanvas({ source: 'blank', catalog: '', schema: '' });
+        return;
+      }
+      // Already picked but not on the canvas (e.g. a blank canvas is): draw it now.
+      if (src === pickSource && row.scope === pickScope) {
+        setCanvas({ source: src, catalog: cat ?? pickCatalog, schema: sch ?? pickSchema });
         return;
       }
       // The pickers choose these once their lists load.
@@ -1713,6 +1704,53 @@ export default function App() {
   const inferredCount = view?.relationships.filter((r) => r.inferred).length ?? 0;
   const physical = level === 'physical';
 
+  // The Actions menu: models, saving, generating and importing. Model actions
+  // need the Data model panel, which shows once a schema or blank canvas is open.
+  const panelReady = Boolean(model && scope);
+  const busyEditing = (go) => () => (editing ? setNotice('Finish or cancel the entity you are editing first.') : go());
+  const canDeleteModel = Boolean(savedModel) && (me?.isSteward || savedModel.created_by?.toLowerCase() === (me?.user ?? '').toLowerCase());
+  const actionItems = [
+    { heading: 'Data model' },
+    { id: 'new', label: '+ New blank model', onClick: startBlankModel, title: 'A new data model of proposed entities only, not tied to a schema' },
+    { id: 'open', label: 'Open a data model…', onClick: () => setShowOpen(true), hidden: !refdataAvailable },
+    {
+      id: 'saveAs',
+      label: 'Save as…',
+      onClick: () => modelPanel.current?.saveAs(),
+      disabled: !panelReady,
+      hidden: !refdataAvailable,
+      hint: savedModel ? 'Changes save automatically' : 'Then it saves automatically',
+    },
+    { id: 'rename', label: 'Rename…', onClick: () => modelPanel.current?.rename(), hidden: !refdataAvailable || !savedModel },
+    { id: 'history', label: 'History…', onClick: () => modelPanel.current?.history(), hidden: !savedModel },
+    { id: 'close', label: 'Close model', onClick: () => confirmDiscard() && closeModel(), hidden: !savedModel, title: 'Back to the schema alone' },
+    { heading: 'Generate' },
+    { id: 'ddl', label: 'Generate DDL', onClick: () => setDialog({ type: 'ddl', only: null }), disabled: !proposal.tables.length },
+    {
+      id: 'profile',
+      label: profiling ? `Profiling ${profiling.done}/${profiling.total} tables…` : 'Profile data',
+      onClick: profileAll,
+      disabled: !model || !canProfile || Boolean(profiling),
+      hidden: !model || source === 'demo' || source === 'blank',
+      title: canProfile
+        ? `Finds categorical fields and personal data (PII)${source === 'uc' && config?.sources.warehouse?.name ? ` using warehouse ${config.sources.warehouse.name}` : ''}`
+        : 'Profiling Unity Catalog tables needs a SQL warehouse: in Databricks, open this app → Edit → App resources → add a SQL warehouse (Can use), then reload.',
+    },
+    { heading: 'Import and export' },
+    { id: 'importJson', label: 'Import JSON…', onClick: () => modelPanel.current?.importJson(), disabled: !panelReady },
+    { id: 'exportJson', label: 'Export JSON', onClick: () => modelPanel.current?.exportJson(), disabled: !panelReady },
+    { id: 'dtsx', label: 'Import SSIS (.dtsx)…', onClick: busyEditing(() => setDialog({ type: 'dtsx' })), disabled: !panelReady, title: 'Propose entities and relationships from an SSIS package' },
+    {
+      id: 'ssas',
+      label: 'Import SSAS model…',
+      onClick: busyEditing(() => setDialog({ type: 'ssas' })),
+      disabled: !panelReady,
+      title: 'Propose entities, relationships and calculated columns from an Analysis Services model (.bim, .asdatabase, .xmla, .dsv, .cube, .dim)',
+    },
+    { heading: ' ' },
+    { id: 'delete', label: 'Delete model…', onClick: () => modelPanel.current?.remove(), hidden: !canDeleteModel, danger: true },
+  ];
+
   return (
     <div className="app">
       <header className="topbar">
@@ -1824,103 +1862,23 @@ export default function App() {
 
       <div className="body" hidden={page !== 'diagram'}>
         <aside className="sidebar">
-          <section>
-            <button
-              className="btn small block"
-              onClick={startBlankModel}
-              title="A new data model of proposed entities only, not tied to a schema"
-            >
-              + New blank model
-            </button>
-          </section>
-          {refdataAvailable && allModels.length > 0 && (
-            <section>
-              <label className="label" htmlFor="open-model">Open a data model</label>
-              <select
-                id="open-model"
-                value={allModels.some((m) => m.id === savedModel?.id) ? savedModel.id : ''}
-                onChange={(e) => openAnyModel(Number(e.target.value))}
-              >
-                <option value="">{pendingModel ? `Opening ${pendingModel.name}…` : 'Choose a saved model…'}</option>
-                {[...new Set(allModels.map((m) => `${m.source_system}|${m.scope}`))].map((key) => {
-                  const [src, sc] = key.split('|');
-                  return (
-                    <optgroup key={key} label={src === 'blank' ? 'Blank models' : `${sourceLabel(src)} · ${sc}`}>
-                      {allModels.filter((m) => `${m.source_system}|${m.scope}` === key).map((m) => (
-                        <option key={m.id} value={m.id} disabled={!sourceAvailable(config, src)}>
-                          {m.name} ({m.entity_count} proposed)
-                        </option>
-                      ))}
-                    </optgroup>
-                  );
-                })}
-              </select>
-            </section>
-          )}
-          <section>
-            <label className="label">Source</label>
-            <div className="segmented">
-              {SOURCES.map((s) => {
-                const available = !config || config.sources[s.id]?.available;
-                return (
-                  <button
-                    key={s.id}
-                    className={pickSource === s.id ? 'active' : ''}
-                    disabled={!available}
-                    title={available ? undefined : `${s.label} is not configured for this app`}
-                    onClick={() => setPickSource(s.id)}
-                  >
-                    {s.label}
-                  </button>
-                );
-              })}
+          <section className="sidebar__top">
+            <div className="sidebar__toolbar">
+              <ActionsMenu items={actionItems} />
+              <button className="btn small" onClick={() => setShowSettings(true)} title="Source, catalog and schema, and the scroll wheel">
+                ⚙ Settings
+              </button>
             </div>
+            <button className="sidebar__where small" onClick={() => setShowSettings(true)} title="Change the source or schema in Settings">
+              <span className="muted">{source === 'blank' ? 'Blank canvas' : sourceLabel(pickSource)}</span>{' '}
+              {source === 'blank'
+                ? <span className="muted">(no schema)</span>
+                : pickSource === 'demo'
+                  ? null
+                  : <strong>{pickSource === 'uc' ? (pickCatalog && pickSchema ? `${pickCatalog}.${pickSchema}` : 'choose a schema…') : pickSchema || 'choose a schema…'}</strong>}
+            </button>
+            {pendingModel && <div className="muted small">Opening {pendingModel.name}…</div>}
           </section>
-
-          {pickSource === 'uc' && (
-            <section>
-              {config?.sources.uc.identity && (
-                <div className="conn muted">Querying as {config.sources.uc.identity}</div>
-              )}
-              <label className="label" htmlFor="catalog">Catalog</label>
-              <select id="catalog" value={pickCatalog} onChange={(e) => setPickCatalog(e.target.value)}>
-                <option value="">Select a catalog…</option>
-                {catalogs.map((c) => (
-                  <option key={c.name} value={c.name}>{c.name}</option>
-                ))}
-              </select>
-              <label className="label" htmlFor="schema">Schema</label>
-              <select
-                id="schema"
-                value={pickSchema}
-                disabled={!pickCatalog}
-                onChange={(e) => setPickSchema(e.target.value)}
-              >
-                <option value="">Select a schema…</option>
-                {schemas.map((s) => (
-                  <option key={s.name} value={s.name}>{s.name}</option>
-                ))}
-              </select>
-            </section>
-          )}
-
-          {pickSource === 'lakebase' && (
-            <section>
-              {config?.sources.lakebase.host && (
-                <div className="conn">
-                  <div>{config.sources.lakebase.database}</div>
-                  <div className="muted">{config.sources.lakebase.host}</div>
-                </div>
-              )}
-              <label className="label" htmlFor="pg-schema">Schema</label>
-              <select id="pg-schema" value={pickSchema} onChange={(e) => setPickSchema(e.target.value)}>
-                <option value="">Select a schema…</option>
-                {schemas.map((s) => (
-                  <option key={s.name} value={s.name}>{s.name}</option>
-                ))}
-              </select>
-            </section>
-          )}
 
           <section className="options">
             <label className="label">Model</label>
@@ -1986,14 +1944,6 @@ export default function App() {
                 Hold Shift while dragging a table to straighten its lines.
               </div>
             )}
-            <label className="label">Scroll wheel</label>
-            <div className="segmented">
-              {[['zoom', 'Zoom'], ['pan', 'Pan']].map(([id, label]) => (
-                <button key={id} className={wheel === id ? 'active' : ''} onClick={() => chooseWheel(id)}>
-                  {label}
-                </button>
-              ))}
-            </div>
             <label className="check" title="Dotted lines from each source column to the column derived from it">
               <input type="checkbox" checked={showLineage} onChange={(e) => chooseShowLineage(e.target.checked)} />
               Show derived-column lineage
@@ -2009,26 +1959,13 @@ export default function App() {
             </button>
           </section>
 
-          {model && source !== 'demo' && source !== 'blank' && (
+          {model && source !== 'demo' && source !== 'blank' && (profiling || profiles.size > 0) && (
             <section>
               <label className="label">Data</label>
-              <button className="btn block" disabled={!canProfile || Boolean(profiling)} onClick={profileAll}>
-                {profiling ? `Profiling ${profiling.done}/${profiling.total} tables…` : 'Profile data'}
-              </button>
-              {!canProfile && (
-                <div className="muted small" style={{ marginTop: 6 }}>
-                  Profiling Unity Catalog tables needs a SQL warehouse. In Databricks, open this app → Edit → App
-                  resources → add a SQL warehouse (Can use), then reload.
-                </div>
-              )}
-              {canProfile && profiles.size === 0 && !profiling && (
-                <div className="muted small" style={{ marginTop: 6 }}>Finds categorical fields and personal data (PII).</div>
-              )}
-              {canProfile && source === 'uc' && config?.sources.warehouse?.name && (
-                <div className="muted small" style={{ marginTop: 6 }}>Using warehouse {config.sources.warehouse.name}</div>
-              )}
-              {profiles.size > 0 && !profiling && (
-                <div className="muted small" style={{ marginTop: 6 }}>
+              {profiling ? (
+                <div className="muted small">Profiling {profiling.done}/{profiling.total} tables…</div>
+              ) : (
+                <div className="muted small">
                   {profiles.size} table{profiles.size === 1 ? '' : 's'} profiled: {categoricalCount} categorical{' '}
                   <span className="key cat">CAT</span> · {piiCount} personal data <span className="key pii">PII</span>
                 </div>
@@ -2038,6 +1975,7 @@ export default function App() {
 
           {model && scope && (
             <ModelPanel
+              ref={modelPanel}
               source={source}
               scope={scope}
               canSave={refdataAvailable}
@@ -2046,7 +1984,6 @@ export default function App() {
               dirty={dirty}
               entityCount={proposal.tables.length}
               getContent={modelContent}
-              onOpen={openModel}
               onSaved={(row, { auto = false, content, renamed = false } = {}) => {
                 setSavedModel(row);
                 // A rename keeps the saved content, so unsaved edits on the diagram are still unsaved.
@@ -2058,17 +1995,12 @@ export default function App() {
                 setDirty(Boolean(content) && JSON.stringify(modelContent()) !== JSON.stringify(content));
                 if (!auto) setNotice(`Saved ${row.name} (version ${row.version}).`);
               }}
-              autosave={autosave}
-              onAutosaveChange={chooseAutosave}
               revision={revision}
               paused={Boolean(editing)}
               onRestore={restoreVersion}
               onImport={importModel}
               onClose={closeModel}
               onAddEntity={() => (editing ? setNotice('Finish or cancel the entity you are editing first.') : startNewEntity())}
-              onGenerateDdl={() => setDialog({ type: 'ddl', only: null })}
-              onImportDtsx={() => (editing ? setNotice('Finish or cancel the entity you are editing first.') : setDialog({ type: 'dtsx' }))}
-              onImportSsas={() => (editing ? setNotice('Finish or cancel the entity you are editing first.') : setDialog({ type: 'ssas' }))}
               packages={proposal.packages ?? []}
               onOpenPackage={(id) => setDialog({ type: 'packageSource', id })}
               confirmDiscard={confirmDiscard}
@@ -2387,7 +2319,7 @@ export default function App() {
           {!loading && view && view.tables.length === 0 && source === 'blank' && (
             <div className="overlay">
               A blank model: right-click the canvas to propose an entity, or use <strong>Import SSIS (.dtsx)</strong>, <strong>Import SSAS model</strong> or{' '}
-              <strong>Import JSON</strong> in the Data model panel.
+              <strong>Import JSON</strong> in the <strong>Actions</strong> menu.
             </div>
           )}
           {!loading && view && view.tables.length === 0 && source !== 'blank' && !merged.removed.length && (
@@ -2402,7 +2334,12 @@ export default function App() {
             </div>
           )}
           {!loading && !model && !error && pickSource !== 'demo' && (
-            <div className="overlay">Choose a {pickSource === 'uc' ? 'catalog and schema' : 'schema'} to draw its ERD.</div>
+            <div className="overlay">
+              Choose a {pickSource === 'uc' ? 'catalog and schema' : 'schema'} to draw its ERD.
+              <div>
+                <button className="btn small primary" onClick={() => setShowSettings(true)}>Open Settings</button>
+              </div>
+            </div>
           )}
 
           {menu && (
@@ -2624,6 +2561,36 @@ export default function App() {
             setMappingsVersion((v) => v + 1);
           }}
           onSubmitted={submitted}
+        />
+      )}
+      {showSettings && (
+        <SettingsDialog
+          sources={SOURCES}
+          config={config}
+          source={pickSource}
+          onSource={setPickSource}
+          catalogs={catalogs}
+          catalog={pickCatalog}
+          onCatalog={setPickCatalog}
+          schemas={schemas}
+          schema={pickSchema}
+          onSchema={setPickSchema}
+          wheel={wheel}
+          onWheel={chooseWheel}
+          onClose={() => setShowSettings(false)}
+        />
+      )}
+      {showOpen && (
+        <OpenModelDialog
+          current={savedModel?.id ?? null}
+          scopeKey={`${source}|${scope}`}
+          sourceLabel={sourceLabel}
+          available={(id) => sourceAvailable(config, id)}
+          onOpen={(id) => {
+            setShowOpen(false);
+            openAnyModel(id);
+          }}
+          onClose={() => setShowOpen(false)}
         />
       )}
       {(dialog?.type === 'dtsx' || dialog?.type === 'ssas') && (
