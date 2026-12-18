@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import BlockEditor from './BlockEditor.jsx';
 import TypePicker from './TypePicker.jsx';
+import { FullWidthToggle, ResizeHandle, useColumnWidths, useStoredState } from './TableSizing.jsx';
 import { useEscape } from '../lib/escape.js';
 import { plainText } from '../lib/blocks.js';
 import { entityName } from '../lib/modelLevels.js';
@@ -36,6 +37,15 @@ const WIDE = new Set(['definition', 'derivationRule', 'notes']);
 const HIDDEN_KEY = 'erd.glossary.hiddenColumns';
 const columnLabel = (k) => (k === 'type' ? 'Data type' : FIELD[k].label);
 const columnIcon = (k) => (k === 'type' ? '#' : ICON[k]);
+// Widths for columns not resized yet, once a table has been resized.
+const defaultWidth = (k) => (k === 'title' ? 220 : k === 'type' ? 140 : WIDE.has(k) ? 300 : 170);
+const OVERVIEW_COLUMNS = [
+  ['entity', 'Entity', 240],
+  ['definition', 'Business definition', 360],
+  ['source', 'Authoritative source', 200],
+  ['count', 'Attributes', 110],
+  ['defined', 'Defined', 140],
+];
 
 /** The columns hidden from the attributes table: one choice for every entity, kept in this browser. */
 function useHiddenColumns() {
@@ -626,6 +636,10 @@ export default function GlossaryPage({
   const [attrQuery, setAttrQuery] = useState('');
   const [missingOnly, setMissingOnly] = useState(false);
   const [hiddenColumns, setHiddenColumns] = useHiddenColumns();
+  // Full width and column widths: one choice for every entity, kept in this browser.
+  const [fullWidth, setFullWidth] = useStoredState('erd.glossary.fullWidth', false, (v) => typeof v === 'boolean');
+  const attrSizing = useColumnWidths('erd.glossary.attributeWidths');
+  const overviewSizing = useColumnWidths('erd.glossary.overviewWidths');
   const columns = COLUMN_KEYS.filter((k) => !hiddenColumns.includes(k));
   const entries = useMemo(() => {
     const m = new Map();
@@ -703,22 +717,37 @@ export default function GlossaryPage({
       <div className="gp">
         {sidebar}
         <main className="gp-main" ref={mainRef}>
-          <div className="gp-page gp-page--wide">
+          <div className={`gp-page gp-page--wide${fullWidth ? ' gp-page--full' : ''}`}>
             <div className="gp-page__icon" aria-hidden="true">📖</div>
             <h1 className="gp-title">Glossary</h1>
             <p className="gp-lead">
               What every entity and attribute means, where it comes from and how it is filled. {tables.length} entities, {attrs} attributes,{' '}
               {defined} with a business definition. Click an entity to open its page.
             </p>
+            <div className="gp-db__tools">
+              <span className="grow" />
+              {overviewSizing.sized && (
+                <button type="button" className="gp-ghost small" onClick={overviewSizing.reset}>Reset column widths</button>
+              )}
+              <FullWidthToggle on={fullWidth} onChange={setFullWidth} />
+            </div>
             <div className="gp-db">
-              <table className="gp-table">
+              <table
+                className={`gp-table gp-table--sizable${overviewSizing.sized ? ' gp-table--sized' : ''}`}
+                ref={overviewSizing.tableRef}
+                style={overviewSizing.tableStyle(OVERVIEW_COLUMNS.map(([k, , w]) => [k, w]))}
+              >
+                <colgroup>
+                  {OVERVIEW_COLUMNS.map(([k, , w]) => <col key={k} style={overviewSizing.colStyle(k, w)} />)}
+                </colgroup>
                 <thead>
                   <tr>
-                    <th>Entity</th>
-                    <th>Business definition</th>
-                    <th>Authoritative source</th>
-                    <th className="gp-num">Attributes</th>
-                    <th>Defined</th>
+                    {OVERVIEW_COLUMNS.map(([k, text]) => (
+                      <th key={k} data-col={k} className={k === 'count' ? 'gp-num' : undefined}>
+                        {text}
+                        <ResizeHandle sizing={overviewSizing} col={k} label={text} />
+                      </th>
+                    ))}
                   </tr>
                 </thead>
                 <tbody>
@@ -854,12 +883,18 @@ export default function GlossaryPage({
           <Body title="Notes" field={entry.entity.notes} readOnly={readOnly} onSave={(v) => onEntityChange(table.id, { notes: v })} />
         </div>
 
-        <div className="gp-page gp-page--wide gp-attrs">
+        <div className={`gp-page gp-page--wide gp-attrs${fullWidth ? ' gp-page--full' : ''}`}>
           <div className="gp-db__head">
             <h2 className="gp-db__title">Attributes</h2>
             <span className="gp-db__view">▤ Table</span>
             <span className="grow" />
             <ColumnMenu hidden={hiddenColumns} onChange={setHiddenColumns} />
+            {attrSizing.sized && (
+              <button type="button" className="gp-ghost small" onClick={attrSizing.reset} title="Let the columns size themselves again">
+                Reset widths
+              </button>
+            )}
+            <FullWidthToggle on={fullWidth} onChange={setFullWidth} />
             <button
               type="button"
               className={`gp-chip${missingOnly ? ' active' : ''}`}
@@ -878,14 +913,25 @@ export default function GlossaryPage({
             />
           </div>
           <div className="gp-db">
-            <table className="gp-table gp-table--edit">
+            <table
+              className={`gp-table gp-table--edit gp-table--sizable${attrSizing.sized ? ' gp-table--sized' : ''}`}
+              ref={attrSizing.tableRef}
+              style={attrSizing.tableStyle(['title', ...columns].map((k) => [k, defaultWidth(k)]))}
+            >
+              <colgroup>
+                {['title', ...columns].map((k) => <col key={k} style={attrSizing.colStyle(k, defaultWidth(k))} />)}
+              </colgroup>
               <thead>
                 <tr>
-                  <th className="gp-col--title"><span className="gp-th-icon">Aa</span>Attribute</th>
+                  <th className="gp-col--title" data-col="title">
+                    <span className="gp-th-icon">Aa</span>Attribute
+                    <ResizeHandle sizing={attrSizing} col="title" label="Attribute" />
+                  </th>
                   {columns.map((k) => (
-                    <th key={k} className={WIDE.has(k) ? 'gp-col--wide' : undefined}>
+                    <th key={k} data-col={k} className={WIDE.has(k) ? 'gp-col--wide' : undefined}>
                       <span className="gp-th-icon">{columnIcon(k)}</span>
                       {columnLabel(k)}
+                      <ResizeHandle sizing={attrSizing} col={k} label={columnLabel(k)} />
                     </th>
                   ))}
                 </tr>
