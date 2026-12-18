@@ -7,6 +7,8 @@ const text = (v) => (v === null || v === undefined ? '' : typeof v === 'object' 
 
 function RowForm({ meta, row, onCancel, onSubmitted }) {
   const creating = !row;
+  // Personal data shown masked (to non-stewards) can't be edited: the mask would be saved.
+  const masked = new Set(creating ? [] : meta.masked ?? []);
   const [values, setValues] = useState(() => Object.fromEntries(meta.columns.map((c) => [c.name, text(row?.[c.name])])));
   const [comment, setComment] = useState('');
   const [error, setError] = useState(null);
@@ -26,7 +28,7 @@ function RowForm({ meta, row, onCancel, onSubmitted }) {
         }
       } else if (action === 'update') {
         for (const c of meta.columns) {
-          if (c.pk) continue;
+          if (c.pk || masked.has(c.name)) continue;
           const v = values[c.name] === '' ? null : values[c.name];
           if (text(v) !== text(row[c.name])) payload[c.name] = v;
         }
@@ -58,7 +60,8 @@ function RowForm({ meta, row, onCancel, onSubmitted }) {
             </span>
             <input
               value={values[c.name]}
-              disabled={(!creating && c.pk) || c.generated}
+              disabled={(!creating && c.pk) || c.generated || masked.has(c.name)}
+              title={masked.has(c.name) ? 'Personal data: only data stewards see and change the real value' : undefined}
               placeholder={creating && (c.generated || c.has_default) ? '(generated)' : ''}
               onChange={(e) => setValues((v) => ({ ...v, [c.name]: e.target.value }))}
             />
@@ -111,7 +114,9 @@ export default function MasterDataEditor({ table, onClose, onSubmitted }) {
 
   const pendingKeys = new Set(pending.map((c) => JSON.stringify(c.target.key ?? null)));
   const keyOf = (row) => JSON.stringify(Object.fromEntries(data.primaryKey.map((k) => [k, row[k]])));
-  const editable = data && data.primaryKey.length > 0;
+  // Rows keyed by masked personal data can't be told apart reliably, so they're read-only.
+  const maskedKey = Boolean(data?.primaryKey.some((k) => data.masked?.includes(k)));
+  const editable = data && data.primaryKey.length > 0 && !maskedKey;
 
   return (
     <Modal
@@ -122,8 +127,16 @@ export default function MasterDataEditor({ table, onClose, onSubmitted }) {
     >
       {error && <div className="error inline">{error}</div>}
       {notice && <div className="notice">{notice}</div>}
-      {data && !editable && (
+      {data && !data.primaryKey.length && (
         <div className="error inline">This table has no primary key, so rows can be viewed but not edited.</div>
+      )}
+      {data && maskedKey && (
+        <div className="error inline">This table is keyed by personal data, so only data stewards can edit its rows.</div>
+      )}
+      {data?.masked?.length > 0 && (
+        <div className="notice small">
+          Personal data in {data.masked.join(', ')} is masked and left out of search. Only data stewards see the real values.
+        </div>
       )}
       {editing !== undefined && data ? (
         <RowForm

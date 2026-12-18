@@ -22,6 +22,15 @@ const LOAD_ID_RE = /^[0-9a-f-]{36}$/;
 
 const badRequest = (message) => Object.assign(new Error(message), { status: 400 });
 
+/**
+ * Unity Catalog names used in volume paths: no slashes, dots or control
+ * characters, so a name can't step outside its own folder.
+ */
+const PATH_NAME_RE = /^[^/\\.\x00-\x1f]{1,255}$/;
+export function assertPathName(name, what) {
+  if (!PATH_NAME_RE.test(String(name ?? ''))) throw badRequest(`That ${what} name can't be used here.`);
+}
+
 /** Spark SQL string literal. */
 export const sqlString = (s) => `'${String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
 
@@ -54,6 +63,7 @@ export const canCreateSchema = () => process.env.ERD_UPLOAD_CREATE_SCHEMA !== 'f
 export async function createSchema({ catalog, schema, user, runSql }) {
   if (!canCreateSchema()) throw Object.assign(new Error('Creating schemas from the upload page is turned off.'), { status: 403 });
   if (!catalog) throw badRequest('Choose a catalog.');
+  assertPathName(catalog, 'catalog');
   if (!NAME_RE.test(schema ?? '')) {
     throw badRequest('Schema names may only use lower-case letters, numbers and underscores, and must not start with a number.');
   }
@@ -76,6 +86,8 @@ export async function createSchema({ catalog, schema, user, runSql }) {
 /** Stores the raw file in the landing volume and returns where it went. */
 export async function storeUpload({ catalog, schema, fileName, body, runSql, userToken }) {
   if (!catalog || !schema) throw badRequest('Choose a catalog and schema first.');
+  assertPathName(catalog, 'catalog');
+  assertPathName(schema, 'schema');
   if (!body?.length) throw badRequest('The file is empty.');
   const { parts, managed } = landingVolume(catalog, schema);
   if (managed) {
@@ -92,6 +104,8 @@ export async function storeUpload({ catalog, schema, fileName, body, runSql, use
 export function validateLoad(req) {
   const { catalog, schema, table, path, loadId, columns, delimiter = ',', header = true, mode = 'create' } = req ?? {};
   if (!catalog || !schema) throw badRequest('Choose a catalog and schema.');
+  assertPathName(catalog, 'catalog');
+  assertPathName(schema, 'schema');
   if (!NAME_RE.test(table ?? '')) {
     throw badRequest('Table names may only use lower-case letters, numbers and underscores, and must not start with a number.');
   }
