@@ -3,6 +3,7 @@ import { Handle, Position } from '@xyflow/react';
 import EntityEditor from './EntityEditor.jsx';
 import { ROLE_BADGES } from '../lib/star.js';
 import { pkLabels } from '../lib/modelLevels.js';
+import { ENTITY_STATUSES, statusOf } from '../lib/entityStatus.js';
 import {
   TABLE_HANDLE_BOTTOM,
   TABLE_HANDLE_IN,
@@ -29,11 +30,12 @@ function TableNode({ data }) {
   const pkLabel = pkLabels(table);
   const hidden = table.columns.length - columns.length;
   const badge = TYPE_BADGE[table.type];
+  const status = table.external ? null : ENTITY_STATUSES.find((s) => s.id === statusOf(meta));
 
   // Every handle is a source: with ConnectionMode.Loose a line can start or end
   // at any of them, so it can join whichever side of the table faces the other.
   return (
-    <div className={`table-node level-${level}${table.external ? ' external' : ''}${table.proposed ? ' proposed' : ''}${star ? ` role-${star.role}` : ''}`}>
+    <div className={`table-node level-${level}${status ? ` status-${status.id}` : ''}${table.external ? ' external' : ''}${table.proposed ? ' proposed' : ''}${star ? ` role-${star.role}` : ''}`}>
       <Handle type="source" position={Position.Top} id={TABLE_HANDLE_TOP} className="erd-handle" />
       <Handle type="source" position={Position.Bottom} id={TABLE_HANDLE_BOTTOM} className="erd-handle" />
       <div className="table-node__header" title={[meta?.description ?? table.comment, table.id].filter(Boolean).join('\n')}>
@@ -87,6 +89,11 @@ function TableNode({ data }) {
           </span>
         )}
         {(table.external || table.included) && <span className="table-node__schema">{table.schema}</span>}
+        {status && (
+          <span className={`table-node__status ${status.id}`} title={`Status: ${status.label}. ${status.hint}. Change it in the details panel or by right-clicking the table.`}>
+            {status.label}
+          </span>
+        )}
         {meta && (meta.notes || meta.owner || meta.tags?.length || (meta.description && !table.proposed)) && (
           <span
             className="table-node__meta"

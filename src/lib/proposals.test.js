@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { statusLabel, statusOf } from './entityStatus.js';
 import assert from 'node:assert/strict';
 import {
   emptyProposal,
@@ -362,7 +363,7 @@ test('tables from other schemas join the diagram with their relationships', () =
 test('entity metadata is cleaned, saved, follows renames and goes with removed proposals', () => {
   let p = validateProposal({ tables: [request] });
   p = setMeta(p, 'maximo', 'maximo.asset', { description: '  Physical assets ', owner: 'Asset team', tags: 'gold, master,gold,', notes: 'From Maximo' });
-  assert.deepEqual(p.meta['maximo.asset'], { name: null, description: 'Physical assets', owner: 'Asset team', tags: ['gold', 'master'], notes: 'From Maximo' });
+  assert.deepEqual(p.meta['maximo.asset'], { name: null, description: 'Physical assets', owner: 'Asset team', tags: ['gold', 'master'], notes: 'From Maximo', status: null });
   p = setMeta(p, 'maximo', 'maximo.asset', { notes: '' });
   assert.equal(p.meta['maximo.asset'].notes, null);
   p = setMeta(p, 'maximo', 'maximo.asset', { description: '', owner: '', tags: [] });
@@ -371,7 +372,7 @@ test('entity metadata is cleaned, saved, follows renames and goes with removed p
   // A proposed entity's description is its comment (and so its DDL comment).
   p = setMeta(p, 'maximo', 'maximo.service_request', { description: 'Raised by customers', notes: 'Agreed in workshop 2' });
   assert.equal(p.tables[0].comment, 'Raised by customers');
-  assert.deepEqual(p.meta['maximo.service_request'], { name: null, description: null, owner: null, tags: [], notes: 'Agreed in workshop 2' });
+  assert.deepEqual(p.meta['maximo.service_request'], { name: null, description: null, owner: null, tags: [], notes: 'Agreed in workshop 2', status: null });
   assert.equal(setMeta(p, 'maximo', 'maximo.asset', { name: ' Network asset ' }).meta['maximo.asset'].name, 'Network asset');
   assert.deepEqual(validateProposal(p).meta, p.meta);
 
@@ -547,4 +548,25 @@ test('levels keep their own layouts through cleaning, renames, removals and reta
   assert.deepEqual(p.levelPositions, { logical: { 'main.s.client': { x: 11, y: 20 } } });
   assert.deepEqual(retargetContent(p, 'main.s', 'main.t').levelPositions, { logical: { 'main.t.client': { x: 11, y: 20 } } });
   assert.deepEqual(removeEntity(p, s, 'client').levelPositions, { logical: {} });
+});
+
+test('entity status: stored in meta, draft is the default, unknown values dropped', () => {
+  let p = validateProposal({ tables: [request] });
+  assert.equal(statusOf(p.meta['maximo.asset']), 'draft', 'no status: In Draft');
+  p = setMeta(p, 'maximo', 'maximo.asset', { status: 'review' });
+  assert.equal(p.meta['maximo.asset'].status, 'review');
+  assert.equal(statusOf(p.meta['maximo.asset']), 'review');
+  p = setMeta(p, 'maximo', 'maximo.asset', { status: 'approved' });
+  // Survives a save and reload.
+  p = validateProposal(JSON.parse(JSON.stringify(p)));
+  assert.equal(statusOf(p.meta['maximo.asset']), 'approved');
+  p = setMeta(p, 'maximo', 'maximo.asset', { status: 'remove' });
+  assert.equal(statusLabel(statusOf(p.meta['maximo.asset'])), 'To be Removed');
+  // Back to draft with nothing else said: no metadata left.
+  p = setMeta(p, 'maximo', 'maximo.asset', { status: 'draft' });
+  assert.equal(p.meta['maximo.asset'], undefined);
+  // Junk is ignored.
+  p = validateProposal({ tables: [request], meta: { 'maximo.asset': { status: 'shipped', notes: 'x' } } });
+  assert.equal(p.meta['maximo.asset'].status, null);
+  assert.equal(statusOf(p.meta['maximo.asset']), 'draft');
 });

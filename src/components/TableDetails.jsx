@@ -145,7 +145,6 @@ export default function TableDetails({
   onEditData,
   dqSource,
   onDqChanged,
-  onChangeSubmitted,
   onEditEntity,
   onRemoveEntity,
   onRemoveFromModel,
@@ -390,7 +389,7 @@ export default function TableDetails({
       />
 
       {dqSource && !table.external && !table.proposed && (
-        <DataQuality source={dqSource} table={table} onChanged={onDqChanged} onSubmitted={onChangeSubmitted} />
+        <DataQuality source={dqSource} table={table} onChanged={onDqChanged} />
       )}
 
       {outgoing.length > 0 && (
