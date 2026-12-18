@@ -48,7 +48,7 @@ export default function ActionsMenu({ label = 'Actions', items }) {
     <div className="actions-menu" ref={ref}>
       <button
         type="button"
-        className="btn small actions-menu__button"
+        className="btn small primary actions-menu__button"
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={toggle}
