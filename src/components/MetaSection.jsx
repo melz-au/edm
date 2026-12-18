@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { entityName } from '../lib/modelLevels.js';
+import { ENTITY_STATUSES, statusOf } from '../lib/entityStatus.js';
 
 const asText = (meta) => ({
   name: meta?.name ?? '',
@@ -26,6 +27,22 @@ export default function MetaSection({ table, meta, onChange }) {
   });
   return (
     <div className="meta-section">
+      <h4>Status</h4>
+      <div className="segmented entity-status" role="radiogroup" aria-label="Status">
+        {ENTITY_STATUSES.map((s) => (
+          <button
+            key={s.id}
+            type="button"
+            role="radio"
+            aria-checked={statusOf(meta) === s.id}
+            className={`${s.id}${statusOf(meta) === s.id ? ' active' : ''}`}
+            title={s.hint}
+            onClick={() => statusOf(meta) !== s.id && onChange({ status: s.id })}
+          >
+            {s.label}
+          </button>
+        ))}
+      </div>
       <h4>Description and notes</h4>
       <label className="field">
         <span>Business name</span>

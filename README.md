@@ -214,7 +214,17 @@ You can design new tables on top of a schema's ERD and save the result as a
    matches), where **Restore** puts them back with their position, star
    schema settings and drawn relationships. (A proposed entity's **Remove from
    model** deletes the proposal itself.)
-7. **Describe entities.** Each entity's details panel has a **Description and
+7. **Entity status.** Every entity carries a status badge in its header:
+   **In Draft** (the default), **In Review**, **Approved** or **To be
+   Removed**. Change it with the **Status** buttons at the top of the details
+   panel, from the table's right-click menu, or for several tables at once
+   with **Set status…** in the bar that appears when you select more than one.
+   An entity marked To be Removed is struck through and dimmed but stays on
+   the diagram. The status is saved with the data model, never written to the
+   source, and searching the table list for a status (e.g. `In Review`) finds
+   the entities that have it. Tables from outside the schema (the dashed REF
+   nodes) have no status.
+8. **Describe entities.** Each entity's details panel has a **Description and
    notes** section: a business name, a description, an owner, tags and
    free-form notes. The **business name** replaces the generated name
    (`order_items` → *Order Item*) in the logical and conceptual views, the
@@ -227,7 +237,7 @@ You can design new tables on top of a schema's ERD and save the result as a
    proposed entity the description is also its comment in generated DDL. A ✎
    on the diagram marks an entity with notes (hover it to read them), and the
    table search also matches descriptions, owners, tags and notes.
-8. **Derived columns.** A column computed from others, such as
+9. **Derived columns.** A column computed from others, such as
    `COALESCE(customer.mobile_phone, customer.home_phone)`, can be marked as
    derived: **+ Mark a column as derived** under **Derived columns** in its
    table's details panel, with the rule and the columns it reads
@@ -251,7 +261,7 @@ You can design new tables on top of a schema's ERD and save the result as a
    a Derived Column component is marked with that expression, traced back to
    its source columns, and the columns the expression reads are added to their
    own tables (not the expression).
-9. **Browse other schemas.** Once a data model is in use (it has changes or
+10. **Browse other schemas.** Once a data model is in use (it has changes or
    is saved), the Catalog and Schema in **⚙ Settings** only change the table list in the
    sidebar: the canvas keeps the data model. While you browse another schema,
    **+ Add** puts one of its tables into the model, next to the tables already
@@ -261,7 +271,7 @@ You can design new tables on top of a schema's ERD and save the result as a
    are unsaved changes. With no data model in use, the canvas follows the
    Settings as before. Tables can only be added from the model's own source
    (Unity Catalog or Lakebase).
-10. **Save as…** stores the model in Lakebase with a name and description:
+11. **Save as…** stores the model in Lakebase with a name and description:
    the proposed entities, drawn relationships, cardinalities, the tables left
    out or added from other schemas, entity descriptions and notes, groups,
    derived columns, and where every table sits on the diagram. There is no

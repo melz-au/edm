@@ -39,6 +39,7 @@ import UploadCsv from './pages/UploadCsv.jsx';
 import { api, sourceTableName } from './lib/api.js';
 import { CONCEPT_HEIGHT, CONCEPT_WIDTH, NODE_WIDTH, buildGraph, lineageHandles, nodeHeight, sideHandles, straightenSnap, tidyGroup, tidyLayout, visibleColumns } from './lib/layout.js';
 import { LEVELS, deriveView } from './lib/modelLevels.js';
+import { ENTITY_STATUSES, statusLabel, statusOf } from './lib/entityStatus.js';
 import { applyStarFix, checkStarSchema, roleSuggestions, starTemplate, surrogateOf } from './lib/star.js';
 import {
   applyProposals,
@@ -104,7 +105,7 @@ const LINE_STYLES = [
 ];
 
 const matchesQuery = (table, query, meta = null) =>
-  [table.name, table.label, meta?.description, meta?.owner, meta?.notes, ...(meta?.tags ?? [])]
+  [table.name, table.label, meta?.description, meta?.owner, meta?.notes, ...(meta?.tags ?? []), !table.external && statusLabel(statusOf(meta))]
     .some((v) => v && v.toLowerCase().includes(query));
 
 const sourceLabel = (id) => (id === 'blank' ? 'Blank model' : SOURCES.find((s) => s.id === id)?.label ?? id);
@@ -1408,6 +1409,20 @@ export default function App() {
     setBulkTag('');
     setNotice(`Tagged ${selectedIds.length} tables "${tag}".`);
   };
+  // Sets the status of the selected tables (or of one, from its right-click menu).
+  const setStatusOf = (ids, status) => {
+    let next = proposal;
+    let count = 0;
+    for (const id of ids) {
+      const t = tablesById.get(id);
+      if (!t || t.external) continue;
+      next = setMeta(next, scope, id, { status });
+      count += 1;
+    }
+    if (next === proposal) return;
+    editProposal(next);
+    if (count > 1) setNotice(`Marked ${count} tables ${statusLabel(status)}.`);
+  };
 
   const categoricalByTable = useMemo(
     () =>
@@ -2320,6 +2335,29 @@ export default function App() {
 
           {menu && (
             <div className="context-menu" style={{ left: menu.x, top: menu.y }} onContextMenu={(e) => e.preventDefault()}>
+              {menu.node && (
+                <div className="context-menu__status" role="group" aria-label="Status">
+                  <div className="context-menu__heading">Status</div>
+                  {ENTITY_STATUSES.map((st) => {
+                    const current = statusOf(proposal.meta?.[menu.node.id]) === st.id;
+                    return (
+                      <button
+                        key={st.id}
+                        className={current ? 'current' : ''}
+                        title={st.hint}
+                        onClick={() => {
+                          setMenu(null);
+                          if (!current) setStatusOf([menu.node.id], st.id);
+                        }}
+                      >
+                        <span className={`status-dot ${st.id}`} aria-hidden="true" /> {st.label}
+                        {current && <span className="muted"> ✓</span>}
+                      </button>
+                    );
+                  })}
+                  <hr />
+                </div>
+              )}
               {menu.node && !menu.node.proposed ? (
                 <button
                   disabled={Boolean(editing)}
@@ -2397,6 +2435,17 @@ export default function App() {
                 aria-label="Tag to add to the selected tables"
               />
               <button className="btn small" disabled={!bulkTag.trim()} onClick={tagSelected}>Add tag</button>
+              <select
+                className="bulk-bar__status"
+                value=""
+                aria-label="Set the status of the selected tables"
+                onChange={(e) => e.target.value && setStatusOf(selectedIds, e.target.value)}
+              >
+                <option value="">Set status…</option>
+                {ENTITY_STATUSES.map((st) => (
+                  <option key={st.id} value={st.id}>{st.label}</option>
+                ))}
+              </select>
               <button className="btn small" onClick={groupSelected} title="Put the selected tables in a container you can move as one">
                 Group
               </button>

@@ -16,7 +16,7 @@
 //     star: { [tableId]: { role, scd, surrogate, business, grain, identity } },
 //     excluded: [tableId],   source tables of this schema left out of the model
 //     included: [tableId],   source tables from other schemas added to it
-//     meta: { [tableId]: { name, description, owner, tags: [], notes } },
+//     meta: { [tableId]: { name, description, owner, tags: [], notes, status } },  status: see entityStatus.js
 //              name is a proposed business name for the logical and conceptual views
 //     anchors: { [relationshipId]: { source?, target? } }   connection points
 //              a line's ends were dragged to (React Flow handle ids)
@@ -41,6 +41,7 @@
 
 import { cleanGlossary, moveGlossary, renameGlossaryColumns, setGlossaryAttribute } from './glossary.js';
 import { checkType } from './datatypes.js';
+import { cleanStatus } from './entityStatus.js';
 export const IDENT = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
 const TYPE = /^[A-Za-z][A-Za-z0-9_ ]*(\([0-9, ]+\))?(\[\])?$/;
 export const LIMITS = {
@@ -411,8 +412,9 @@ export function cleanMeta(m) {
     owner: str(m.owner).slice(0, LIMITS.owner) || null,
     tags,
     notes: str(m.notes).slice(0, LIMITS.notes) || null,
+    status: cleanStatus(m.status),
   };
-  return out.name || out.description || out.owner || out.tags.length || out.notes ? out : null;
+  return out.name || out.description || out.owner || out.tags.length || out.notes || out.status ? out : null;
 }
 
 /**

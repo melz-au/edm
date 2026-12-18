@@ -1245,3 +1245,38 @@ input.invalid { border-color: #f04438 !important; background: #fffbfa; }
 .open-model__name { display: flex; gap: 6px; align-items: center; font-weight: 600; }
 
 .overlay .btn { pointer-events: auto; margin-top: 6px; }
+
+/* Entity status: In Draft, In Review, Approved, To be Removed */
+:root {
+  --status-draft-bg: #f2f4f7; --status-draft: #475467;
+  --status-review-bg: #fef0c7; --status-review: #93370d;
+  --status-approved-bg: #d1fadf; --status-approved: #05603a;
+  --status-remove-bg: #fee4e2; --status-remove: #b42318;
+}
+.table-node__status {
+  flex-shrink: 0; padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 600;
+  line-height: 14px; white-space: nowrap; margin-left: 4px;
+}
+.table-node__status.draft { background: var(--status-draft-bg); color: var(--status-draft); }
+.table-node__status.review { background: var(--status-review-bg); color: var(--status-review); }
+.table-node__status.approved { background: var(--status-approved-bg); color: var(--status-approved); }
+.table-node__status.remove { background: var(--status-remove-bg); color: var(--status-remove); }
+.table-node.status-remove { opacity: 0.75; }
+.table-node.status-remove .table-node__name { text-decoration: line-through; text-decoration-thickness: 1px; }
+
+.entity-status { margin-bottom: 12px; }
+.entity-status button { font-size: 11px; padding-left: 4px; padding-right: 4px; }
+.entity-status button.active.draft { background: var(--status-draft); border-color: var(--status-draft); color: #fff; }
+.entity-status button.active.review { background: var(--status-review); border-color: var(--status-review); color: #fff; }
+.entity-status button.active.approved { background: var(--status-approved); border-color: var(--status-approved); color: #fff; }
+.entity-status button.active.remove { background: var(--status-remove); border-color: var(--status-remove); color: #fff; }
+
+.context-menu__heading { padding: 4px 10px 2px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.context-menu__status hr { border: 0; border-top: 1px solid var(--border); margin: 4px 0; }
+.context-menu button.current { font-weight: 600; }
+.status-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; vertical-align: middle; }
+.status-dot.draft { background: var(--status-draft); }
+.status-dot.review { background: #f79009; }
+.status-dot.approved { background: #12b76a; }
+.status-dot.remove { background: var(--status-remove); }
+.bulk-bar__status { font-size: 12px; padding: 3px 4px; }
