@@ -791,7 +791,12 @@ are two ways to make it available in Unity Catalog.
 
 **Master data.** For Lakebase tables with a primary key, *Edit master data* in
 the details panel opens a row browser with search and paging. You can propose
-new rows, edits and deletes.
+new rows, edits and deletes. Only schemas that may be edited are browsable here
+(all but the app's own store, or just those in `ERD_EDITABLE_SCHEMAS` when it's
+set). For anyone who isn't a data steward, columns holding personal data are
+**masked** (as in sample rows), left out of search and read-only; a table keyed
+by personal data can't be edited by them at all. The same masking applies to
+row values in the Approvals list and change history.
 
 **Approval workflow.** Every change, whether to code sets, codes or master data
 rows, becomes a *change request*:
@@ -937,6 +942,24 @@ app.yaml  Databricks Apps entry point (npm run start)
 | `PUT /api/ingest/upload?catalog=&schema=&fileName=` | Store a raw CSV (request body) in the landing volume |
 | `POST /api/ingest/load` | Write a stored upload to a bronze table (`{catalog, schema, table, path, loadId, columns, delimiter, header, mode}`) |
 
+## Security notes
+
+- **Identity** comes from the `x-forwarded-email` header that the Databricks
+  Apps proxy sets for the signed-in user. Only run the server behind that proxy:
+  if its port were reachable directly, anyone could claim any identity.
+- **Data access** runs as the app's service principal by default, so every user
+  sees what it can see. `ERD_USE_USER_TOKEN=true` makes Unity Catalog calls use
+  each user's own permissions.
+- **Personal data** is masked in sample rows, distinct values and data quality
+  samples for everyone, and in master data rows, approvals and history for
+  anyone who isn't a data steward.
+- **Lakebase system schemas** (`pg_catalog`, `information_schema`, …) and the
+  app's own store (`ERD_REFDATA_SCHEMA`) aren't listed or readable through the
+  table endpoints.
+- Responses carry `X-Content-Type-Options: nosniff`, `Referrer-Policy:
+  same-origin` and a `frame-ancestors` policy that only lets the app itself and
+  Databricks pages embed it.
+
 ## Deploy as a Databricks App
 
 1. Get the code into your workspace, either through a Git folder or with the CLI:
@@ -975,6 +998,8 @@ app.yaml  Databricks Apps entry point (npm run start)
    GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA maximo TO "<sp-client-id>";
    ```
    Set `ERD_STEWARDS` to the emails of the people who approve changes.
+   **Until it's set, everyone counts as a data steward**: anyone can approve
+   others' changes, publish to Unity Catalog and see unmasked master data.
 7. **CSV upload:** this needs the SQL warehouse from step 5. Grant the service
    principal, on each schema people upload into:
    ```sql

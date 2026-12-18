@@ -49,15 +49,37 @@ export function getConnectionInfo() {
   };
 }
 
+// Schemas the API never reads through its generic table endpoints: Postgres's
+// own catalogs, and the app's internal store (set by index.js), whose tables are
+// only reached through their own endpoints.
+const internalSchemas = new Set();
+export function protectSchema(name) {
+  internalSchemas.add(String(name));
+}
+
+/** Whether a schema is a Postgres system schema or one the app keeps to itself. */
+export const isProtectedSchema = (schema) => {
+  const s = String(schema ?? '');
+  return (
+    ['information_schema', 'pg_catalog', 'pg_toast'].includes(s) ||
+    /^pg_(toast_)?temp_/.test(s) ||
+    internalSchemas.has(s)
+  );
+};
+
+/** Throws 403 for a schema the API doesn't expose (see isProtectedSchema). */
+export function assertReadableSchema(schema) {
+  if (isProtectedSchema(schema)) {
+    throw Object.assign(new Error(`Schema ${schema} is not available`), { status: 403 });
+  }
+}
+
 export async function listSchemas() {
   const { rows } = await getPool().query(`
     SELECT n.nspname AS name, obj_description(n.oid, 'pg_namespace') AS comment
     FROM pg_namespace n
-    WHERE n.nspname NOT IN ('information_schema', 'pg_catalog', 'pg_toast')
-      AND n.nspname NOT LIKE 'pg_temp_%'
-      AND n.nspname NOT LIKE 'pg_toast_temp_%'
     ORDER BY n.nspname`);
-  return rows;
+  return rows.filter((r) => !isProtectedSchema(r.name));
 }
 
 const COLUMNS_SQL = `
@@ -99,6 +121,7 @@ const CONSTRAINTS_SQL = `
 const RELKIND = { r: 'TABLE', p: 'TABLE', v: 'VIEW', m: 'MATERIALIZED_VIEW', f: 'FOREIGN' };
 
 export async function getErd(schema) {
+  assertReadableSchema(schema);
   const db = getPool();
   const [{ rows: columns }, { rows: constraints }] = await Promise.all([
     db.query(COLUMNS_SQL, [schema]),
@@ -211,6 +234,7 @@ export async function transaction(fn) {
  * the table doesn't exist, which also guards every identifier the API accepts.
  */
 export async function tableMeta(schema, table) {
+  assertReadableSchema(schema);
   const { rows } = await query(
     `SELECT a.attname::text AS name,
             format_type(a.atttypid, a.atttypmod) AS type,
@@ -234,19 +258,24 @@ export async function tableMeta(schema, table) {
   return { schema, table, columns: rows, primaryKey: rows.filter((r) => r.pk).map((r) => r.name) };
 }
 
-/** A page of rows, optionally filtered by a case-insensitive search over text columns. */
-export async function listRows(schema, table, { limit = 50, offset = 0, search = '' } = {}) {
+/**
+ * A page of rows, optionally filtered by a case-insensitive search over the
+ * columns in `searchColumns` (default: all of them).
+ */
+export async function listRows(schema, table, { limit = 50, offset = 0, search = '', searchColumns = null } = {}) {
   const meta = await tableMeta(schema, table);
   const from = `${ident(schema)}.${ident(table)}`;
   const params = [];
   let where = '';
   if (search) {
+    const searched = meta.columns.filter((c) => !searchColumns || searchColumns.includes(c.name));
     params.push(`%${search}%`);
-    where = `WHERE ${meta.columns.map((c) => `${ident(c.name)}::text ILIKE $1`).join(' OR ')}`;
+    where = searched.length ? `WHERE ${searched.map((c) => `${ident(c.name)}::text ILIKE $1`).join(' OR ')}` : 'WHERE false';
   }
   const order = meta.primaryKey.length ? `ORDER BY ${meta.primaryKey.map(ident).join(', ')}` : '';
-  const lim = Math.min(Math.max(Number(limit) || 50, 1), 500);
-  const off = Math.max(Number(offset) || 0, 0);
+  const whole = (v, fallback) => (Number.isFinite(Number(v)) ? Math.floor(Number(v)) : fallback);
+  const lim = Math.min(Math.max(whole(limit, 50) || 50, 1), 500);
+  const off = Math.max(whole(offset, 0), 0);
   const [{ rows }, { rows: count }] = await Promise.all([
     query(`SELECT * FROM ${from} ${where} ${order} LIMIT ${lim} OFFSET ${off}`, params),
     query(`SELECT count(*)::int AS total FROM ${from} ${where}`, params),

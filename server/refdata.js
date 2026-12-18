@@ -380,7 +380,8 @@ function editableSchemas() {
     .filter(Boolean);
 }
 
-async function masterTableMeta(schema, table) {
+/** Throws 403 unless the schema's rows may be browsed and edited as master data. */
+export function assertMasterSchema(schema) {
   if (schema === SCHEMA) {
     throw new RefdataError(`Tables in ${SCHEMA} are managed through code sets, not edited directly`, 403);
   }
@@ -388,6 +389,10 @@ async function masterTableMeta(schema, table) {
   if (allowed.length && !allowed.includes(schema)) {
     throw new RefdataError(`Schema ${schema} is not editable (ERD_EDITABLE_SCHEMAS)`, 403);
   }
+}
+
+async function masterTableMeta(schema, table) {
+  assertMasterSchema(schema);
   const meta = await lakebase.tableMeta(schema, table);
   if (!meta.primaryKey.length) {
     throw new RefdataError(`${schema}.${table} has no primary key, so its rows can't be edited safely`);

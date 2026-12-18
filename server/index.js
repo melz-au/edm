@@ -17,6 +17,7 @@ import * as datamodels from './datamodels.js';
 import * as refdata from './refdata.js';
 import * as warehouse from './warehouse.js';
 import * as ingest from './ingest.js';
+import { maskChange, maskRow, piiColumns } from './maskrows.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.resolve(__dirname, '..', 'dist');
@@ -24,6 +25,17 @@ const port = Number(process.env.DATABRICKS_APP_PORT || process.env.PORT || 8000)
 
 const app = express();
 app.disable('x-powered-by');
+// Security headers: no MIME sniffing, no framing by other sites (Databricks
+// pages may still embed the app), and no full URLs leaked in Referer.
+app.use((_req, res, next) => {
+  res.set({
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy':
+      "frame-ancestors 'self' https://*.databricks.com https://*.azuredatabricks.net https://*.gcp.databricks.com https://*.databricksapps.com",
+    'Referrer-Policy': 'same-origin',
+  });
+  next();
+});
 // Large enough for a model with many imported SSIS packages (saved once in full, then by reference).
 app.use(express.json({ limit: '50mb' }));
 
@@ -94,6 +106,9 @@ app.get('/api/config', wrap(async (req, res) => {
     },
   });
 }));
+
+// The app's own Lakebase store is only reached through its own endpoints.
+lakebase.protectSchema(refdata.SCHEMA);
 
 // Unity Catalog
 app.get('/api/uc/catalogs', wrap(async (req, res) => {
@@ -209,11 +224,22 @@ app.get('/api/demo/sample', wrap(async (req, res) => {
   res.json({ ...sample.maskSample(table.columns, sample.demoRows(table)), madeUp: true });
 }));
 
-// Master data rows (Lakebase only)
+// Master data rows (Lakebase only): the schemas that may be edited as master
+// data. Data stewards see the real values; everyone else sees personal data
+// masked, can't search inside it, and can't edit it.
 app.get('/api/lakebase/rows', wrap(async (req, res) => {
   required(req, 'schema', 'table');
   const { schema, table, limit, offset, search } = req.query;
-  res.json(await lakebase.listRows(schema, table, { limit, offset, search }));
+  refdata.assertMasterSchema(schema);
+  if (refdata.isSteward(currentUser(req))) {
+    return res.json({ ...(await lakebase.listRows(schema, table, { limit, offset, search })), masked: [] });
+  }
+  const meta = await lakebase.tableMeta(schema, table);
+  const probe = await pgRun(`SELECT * FROM ${profile.tableRef('pg', [meta.schema, meta.table])} LIMIT ${pii.VALUE_SAMPLE_PER_COLUMN * 2}`);
+  const personal = piiColumns(meta.columns.map((c) => c.name), probe);
+  const searchColumns = meta.columns.map((c) => c.name).filter((n) => !personal.has(n));
+  const page = await lakebase.listRows(schema, table, { limit, offset, search, searchColumns });
+  res.json({ ...page, rows: page.rows.map((r) => maskRow(r, personal)), masked: [...personal.keys()] });
 }));
 
 // Reference data and change requests
@@ -257,7 +283,8 @@ app.get('/api/refdata/linked', wrap(async (req, res) => {
 
 app.get('/api/refdata/changes', wrap(async (req, res) => {
   const changes = await refdata.listChanges({ status: req.query.status, kind: req.query.kind, limit: req.query.limit });
-  res.json(changes);
+  // Master data changes carry row values: personal data is masked for non-stewards.
+  res.json(refdata.isSteward(currentUser(req)) ? changes : changes.map(maskChange));
 }));
 
 app.get('/api/refdata/pending-count', wrap(async (_req, res) => res.json({ pending: await refdata.pendingCount() })));
@@ -440,7 +467,10 @@ refdata.onApplied(async (change) => {
   await ucpublish.publish({ trigger: `auto after #${change.id}`, user: change.reviewed_by ?? 'system' });
 });
 
-app.get('/api/refdata/audit', wrap(async (req, res) => res.json(await refdata.auditLog({ limit: req.query.limit }))));
+app.get('/api/refdata/audit', wrap(async (req, res) => {
+  const entries = await refdata.auditLog({ limit: req.query.limit });
+  res.json(refdata.isSteward(currentUser(req)) ? entries : entries.map(maskChange));
+}));
 
 // CSV upload into bronze Unity Catalog tables
 const ucSql = (req) => (sql) => warehouse.runSql(sql, { userToken: userToken(req) });
