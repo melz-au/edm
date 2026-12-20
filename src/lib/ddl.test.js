@@ -100,3 +100,34 @@ test('drawn relationships are listed as comments, not keys', () => {
   assert.match(sql, /-- Relationships drawn in the data model \(documentation, not declared as keys\):\n--   job \(zero or many\) → asset \(zero or one\): maintains/);
   assert.doesNotMatch(sql, /ALTER TABLE/);
 });
+
+test('foreign keys defined in the model are declared, on proposed and existing tables', () => {
+  const base = existing(null, 'maximo');
+  base.tables.push({
+    id: 'maximo.workorder', name: 'workorder', schema: 'maximo',
+    columns: [{ name: 'wonum', type: 'text', pk: true, nullable: false }, { name: 'assetnum', type: 'text', nullable: true }, { name: 'siteid', type: 'text', nullable: true }],
+  });
+  const p = validateProposal({
+    ...proposal('maximo'),
+    foreignKeys: [
+      { id: 'fk:1', from: { table: 'maximo.workorder', columns: ['assetnum'] }, to: { table: 'maximo.asset', columns: ['assetnum'] } },
+      { id: 'fk:2', from: { table: 'maximo.workorder', columns: ['siteid'] }, to: { table: 'maximo.asset', columns: ['siteid'] } },
+      { id: 'fk:3', from: { table: 'maximo.work_task', columns: ['task_id'] }, to: { table: 'maximo.workorder', columns: ['wonum'] } },
+    ],
+  });
+  const { model } = applyProposals(base, { source: 'lakebase', scope: 'maximo', proposal: p });
+  const all = generateDdl(model, { source: 'lakebase' });
+  assert.match(all, /-- Foreign keys defined in the data model on existing tables\nALTER TABLE "maximo"\."workorder" ADD CONSTRAINT "fk_workorder_assetnum" FOREIGN KEY \("assetnum"\) REFERENCES "maximo"\."asset" \("assetnum"\);/);
+  assert.match(all, /-- asset \(siteid\) isn't asset's primary key; declare one first[^\n]*\n-- ALTER TABLE "maximo"\."workorder" ADD CONSTRAINT "fk_workorder_siteid"/);
+  assert.match(all, /ALTER TABLE "maximo"\."work_task" ADD CONSTRAINT "fk_work_task_task_id" FOREIGN KEY \("task_id"\) REFERENCES "maximo"\."workorder" \("wonum"\);/);
+
+  // One proposed entity's DDL has its own defined keys, not those of existing tables.
+  const one = generateDdl(model, { source: 'lakebase', only: ['maximo.work_task'] });
+  assert.match(one, /fk_work_task_task_id/);
+  assert.doesNotMatch(one, /fk_workorder_assetnum/);
+
+  // Keys alone are enough for DDL.
+  const keysOnly = applyProposals(base, { source: 'lakebase', scope: 'maximo', proposal: validateProposal({ foreignKeys: p.foreignKeys.slice(0, 1) }) }).model;
+  assert.match(generateDdl(keysOnly, { source: 'lakebase' }), /fk_workorder_assetnum/);
+  assert.match(generateDdl(keysOnly, { source: 'lakebase', only: [] }), /No proposed entities/);
+});

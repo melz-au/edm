@@ -24,6 +24,7 @@ import SettingsDialog from './components/SettingsDialog.jsx';
 import StarPanel from './components/StarPanel.jsx';
 import DdlDialog from './components/DdlDialog.jsx';
 import RelationshipEditor from './components/RelationshipEditor.jsx';
+import { newForeignKeyId } from './components/ForeignKeyForm.jsx';
 import GroupEditor from './components/GroupEditor.jsx';
 import DtsxDialog from './components/DtsxDialog.jsx';
 import PackageSource from './components/PackageSource.jsx';
@@ -42,8 +43,12 @@ import { LEVELS, deriveView } from './lib/modelLevels.js';
 import { ENTITY_STATUSES, statusLabel, statusOf } from './lib/entityStatus.js';
 import { applyStarFix, checkStarSchema, roleSuggestions, starTemplate, surrogateOf } from './lib/star.js';
 import {
+  addForeignKey,
   applyProposals,
   clearRelationship,
+  drawnToForeignKey,
+  removeForeignKey,
+  renameForeignKeyColumns,
   emptyProposal,
   freeSpot,
   addIncludedTables,
@@ -867,7 +872,7 @@ export default function App() {
     const id = proposedTableId(scope, name);
     const entity = next.tables.find((t) => t.name === name);
     const remaining = new Set(entity.columns.map((c) => c.name));
-    next = { ...next, star: renameStarColumns(next.star, id, renames, remaining), derivations: renameDerivedColumns(next.derivations, id, renames, remaining), glossary: renameGlossaryColumns(next.glossary, id, renames, remaining) };
+    next = { ...next, star: renameStarColumns(next.star, id, renames, remaining), derivations: renameDerivedColumns(next.derivations, id, renames, remaining), glossary: renameGlossaryColumns(next.glossary, id, renames, remaining), foreignKeys: renameForeignKeyColumns(next.foreignKeys, id, renames) };
     const positions = currentPositions();
     if (previous !== name) {
       const oldId = proposedTableId(scope, previous);
@@ -1162,6 +1167,11 @@ export default function App() {
   const tablesById = useMemo(
     () => new Map((view?.tables ?? []).map((t) => [t.id, t])),
     [view],
+  );
+  // Tables with their physical columns, for defining foreign keys at any level.
+  const fkTables = useMemo(
+    () => (merged.model?.tables ?? []).map((t) => ({ ...t, label: tablesById.get(t.id)?.label ?? t.name })),
+    [merged, tablesById],
   );
 
   const focusTable = useCallback(
@@ -1736,7 +1746,7 @@ export default function App() {
     { id: 'history', label: 'History…', onClick: () => modelPanel.current?.history(), hidden: !savedModel },
     { id: 'close', label: 'Close model', onClick: () => confirmDiscard() && closeModel(), hidden: !savedModel, title: 'Back to the schema alone' },
     { heading: 'Generate' },
-    { id: 'ddl', label: 'Generate DDL', onClick: () => setDialog({ type: 'ddl', only: null }), disabled: !proposal.tables.length },
+    { id: 'ddl', label: 'Generate DDL', onClick: () => setDialog({ type: 'ddl', only: null }), disabled: !proposal.tables.length && !proposal.foreignKeys?.length },
     {
       id: 'profile',
       label: profiling ? `Profiling ${profiling.done}/${profiling.total} tables…` : 'Profile data',
@@ -2423,6 +2433,16 @@ export default function App() {
                 editProposal(clearRelationship(proposal, editedRel));
                 if (editedRel.drawn) setRelEdit(null);
               }}
+              fkTables={fkTables}
+              onMakeForeignKey={scope && editedRel.drawn ? (key) => {
+                const id = newForeignKeyId();
+                editProposal(drawnToForeignKey(proposal, editedRel.id, { id, ...key }));
+                setRelEdit({ ...relEdit, id });
+              } : null}
+              onRemoveForeignKey={editedRel.defined ? () => {
+                editProposal(removeForeignKey(proposal, editedRel.id));
+                setRelEdit(null);
+              } : null}
               onClose={() => setRelEdit(null)}
             />
           )}
@@ -2555,6 +2575,9 @@ export default function App() {
                 setGlossaryAt({ id: selectedTable.id, column: column ?? null });
                 setPage('glossary');
               }}
+              fkTables={fkTables}
+              onAddForeignKey={scope && !selectedTable.external && level !== 'conceptual' ? (key) => editProposal(addForeignKey(proposal, { id: newForeignKeyId(), ...key })) : null}
+              onRemoveForeignKey={scope ? (id) => editProposal(removeForeignKey(proposal, id)) : null}
               onShowDdl={selectedTable.proposed ? () => setDialog({ type: 'ddl', only: [selectedTable.id], title: `DDL for ${selectedTable.name}` }) : null}
               onCreateCodeSet={refdataAvailable ? (column) => setDialog({ type: 'codeSet', table: selectedTable, column }) : null}
               onMapCodes={refdataAvailable ? (column) => setDialog({ type: 'mapping', table: selectedTable, column }) : null}

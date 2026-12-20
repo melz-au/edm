@@ -8,6 +8,7 @@ import StarSection from './StarSection.jsx';
 import MetaSection from './MetaSection.jsx';
 import SampleSection from './SampleSection.jsx';
 import DerivationSection from './DerivationSection.jsx';
+import ForeignKeyForm from './ForeignKeyForm.jsx';
 import { pkLabels } from '../lib/modelLevels.js';
 
 function ProfileSection({ table, profile, canProfile, onProfile, linked, mapped, onCreateCodeSet, onMapCodes }) {
@@ -166,7 +167,12 @@ export default function TableDetails({
   packageTrace,
   packageCount = 0,
   onOpenPackage,
+  fkTables,
+  onAddForeignKey,
+  onRemoveForeignKey,
 }) {
+  const [addingFk, setAddingFk] = useState(null); // the table id the form was opened for
+  const showFkForm = onAddForeignKey && addingFk === table.id;
   // Filter for the column list; starts empty for each table.
   const [colQuery, setColQuery] = useState('');
   const [colQueryFor, setColQueryFor] = useState(table.id);
@@ -210,7 +216,13 @@ export default function TableDetails({
           {r.inferred && <span className="tag">inferred</span>}
           {r.proposed && <span className="tag proposed">proposed</span>}
           {r.drawn && <span className="tag proposed">drawn</span>}
+          {r.defined && <span className="tag proposed" title="Foreign key defined in this data model">defined</span>}
           {r.phrase && <span className="tag">{r.phrase}</span>}
+          {r.defined && onRemoveForeignKey && (
+            <button className="link small danger fk-remove" onClick={() => onRemoveForeignKey(r.id)} title="Remove this foreign key from the data model">
+              Remove
+            </button>
+          )}
         </li>
       ))}
     </ul>
@@ -392,10 +404,27 @@ export default function TableDetails({
         <DataQuality source={dqSource} table={table} onChanged={onDqChanged} />
       )}
 
-      {outgoing.length > 0 && (
+      {(outgoing.length > 0 || onAddForeignKey) && (
         <>
           <h4>{physical ? 'References' : 'Relates to'}</h4>
-          <RelList rels={outgoing} otherEnd="to" cols="to" />
+          {outgoing.length > 0 && <RelList rels={outgoing} otherEnd="to" cols="to" />}
+          {showFkForm ? (
+            <ForeignKeyForm
+              tables={fkTables}
+              childId={table.id}
+              onSave={(key) => {
+                onAddForeignKey(key);
+                setAddingFk(null);
+              }}
+              onCancel={() => setAddingFk(null)}
+            />
+          ) : (
+            onAddForeignKey && (
+              <button className="btn small" onClick={() => setAddingFk(table.id)} title="Say which columns of this table point at another table's key">
+                + Add foreign key
+              </button>
+            )
+          )}
         </>
       )}
       {incoming.length > 0 && (

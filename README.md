@@ -176,6 +176,29 @@ You can design new tables on top of a schema's ERD and save the result as a
    Drawn relationships and edited cardinalities are drawn in purple. They are
    part of the data model, saved with it, and never change the source schema.
    Generated DDL lists drawn relationships as comments, not as keys.
+
+   **Define a foreign key** on any table, from the schema or proposed:
+   - In a table's details panel, under **References**, choose **+ Add foreign
+     key**, then the table it references. Each of that table's primary key
+     columns is paired with a column of this one, guessed from the names
+     (`customer_id` for `customers.id`); change any of them. A table without a
+     primary key asks which column is referenced. A column whose type differs
+     from the key's is flagged, but allowed.
+   - Or draw a line between the two tables and choose **Make foreign key…** in
+     its editor. **Swap ⇄** puts the key in the other table. The line keeps its
+     connection points and line text.
+
+   The columns get an **FK** badge, and the line takes its cardinality from the
+   keys like a declared foreign key (a nullable key is optional). It is drawn in
+   purple and marked *defined* in the details panel, with **Remove**; the line's
+   editor has **Remove foreign key**. A defined key replaces a relationship
+   inference guessed for the same columns. One the source already declares is
+   left to the source. Defined keys are saved with the data model and
+   never change the source. **Generate DDL** declares them as
+   `ALTER TABLE … ADD CONSTRAINT … FOREIGN KEY`: a proposed entity's with its
+   tables, and those on existing tables in a section of their own. A key that
+   doesn't reference the other table's primary key is written commented, with
+   the reason.
 4. **Select several tables** with Ctrl, Cmd or Shift-click (on the diagram
    or in the table list), or hold Shift and drag a box around them. Dragging
    one moves them all. A bar above the diagram can add a tag to all of them or

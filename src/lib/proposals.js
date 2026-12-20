@@ -12,6 +12,9 @@
 //              level; a level without one uses the physical layout
 //     relationships: [{ id, from: { table, column }, to: { table, column },
 //                       fromEnd, toEnd, phrase }],      drawn on the diagram
+//     foreignKeys: [{ id, from: { table, columns: [] }, to: { table, columns: [] } }]
+//              foreign keys defined in the data model, on any table (existing
+//              or proposed): `from` holds the key, `to` is what it references
 //     cardinality: { [relationshipId]: { fromEnd, toEnd, phrase } },
 //     star: { [tableId]: { role, scd, surrogate, business, grain, identity } },
 //     excluded: [tableId],   source tables of this schema left out of the model
@@ -33,7 +36,9 @@
 // `references.table` is a table id from the merged model (existing or
 // proposed); each reference becomes a relationship. Drawn relationships and
 // cardinality overrides are model annotations: they change how the diagram
-// reads, never the source schema. An end is how many rows of that end's
+// reads, never the source schema. Defined foreign keys are keys of the model:
+// they mark their columns as foreign keys, take their cardinality from the
+// keys like declared ones, and generated DDL declares them. An end is how many rows of that end's
 // table go with one row of the other: 'one' (exactly one), 'zero-one',
 // 'one-many' or 'many' (zero or many). `from` is the referencing (child) side.
 //
@@ -203,6 +208,27 @@ export function validateProposal(content) {
     };
     return { id, from: end('from'), to: end('to'), ...ends(rel, 'A drawn relationship') };
   });
+  const fkIn = Array.isArray(content.foreignKeys) ? content.foreignKeys : [];
+  if (fkIn.length > LIMITS.relationships) throw new ProposalError(`A model can hold at most ${LIMITS.relationships} foreign keys`);
+  const foreignKeys = fkIn.map((k) => {
+    const id = str(k?.id).slice(0, 100);
+    if (!id || seenRels.has(id)) throw new ProposalError('A foreign key has a missing or repeated id');
+    seenRels.add(id);
+    const side = (s) => {
+      const table = str(k[s]?.table);
+      if (!table || table.length > 300) throw new ProposalError('A foreign key is missing a table');
+      const columns = (Array.isArray(k[s]?.columns) ? k[s].columns : []).map(str);
+      if (!columns.length || columns.length > 16) throw new ProposalError('A foreign key has between 1 and 16 columns');
+      // Source tables' columns can be named anything their platform allows; DDL quotes them.
+      for (const c of columns) if (!c || c.length > 200 || /[\u0000-\u001f]/.test(c)) throw new ProposalError(`"${c}" isn't a valid column name`);
+      return { table, columns };
+    };
+    const from = side('from');
+    const to = side('to');
+    if (from.columns.length !== to.columns.length) throw new ProposalError('A foreign key has as many columns as the key it references');
+    if (new Set(from.columns).size !== from.columns.length) throw new ProposalError('A foreign key lists a column twice');
+    return { id, from, to };
+  });
   const cardinality = {};
   for (const [id, e] of Object.entries(content.cardinality ?? {}).slice(0, LIMITS.perTable)) {
     if (id.length <= 300) cardinality[id] = ends(e, `Relationship ${id}`);
@@ -282,7 +308,7 @@ export function validateProposal(content) {
     }
   }
   const glossary = cleanGlossary(content.glossary);
-  return { tables: out, positions, levelPositions, relationships, cardinality, star, excluded, included, meta, anchors, groups, packages, derivations, glossary };
+  return { tables: out, positions, levelPositions, relationships, foreignKeys, cardinality, star, excluded, included, meta, anchors, groups, packages, derivations, glossary };
 }
 
 /** Model levels that can have a layout of their own (physical's is `positions`). */
@@ -495,7 +521,7 @@ export function addIncludedTables(model, included = [], others = new Map()) {
  */
 export function applyProposals(model, { source, scope, proposal }) {
   const empty = !proposal?.tables?.length && !proposal?.relationships?.length && !Object.keys(proposal?.cardinality ?? {}).length
-    && !proposal?.excluded?.length;
+    && !proposal?.excluded?.length && !proposal?.foreignKeys?.length;
   if (!model || !scope || empty) return { model, built: [], broken: [], removed: [] };
   const { model: kept, removed } = excludeTables(model, proposal.excluded);
   model = kept;
@@ -529,7 +555,7 @@ export function applyProposals(model, { source, scope, proposal }) {
 
   // Drop external stubs that a proposed entity now stands in for.
   const addedIds = new Set(added.map((t) => t.id));
-  const tables = [...model.tables.filter((t) => !addedIds.has(t.id)), ...added];
+  let tables = [...model.tables.filter((t) => !addedIds.has(t.id)), ...added];
   const columnsOf = new Map(tables.map((t) => [t.id, new Set(t.columns.map((c) => c.name))]));
 
   const broken = [];
@@ -575,6 +601,39 @@ export function applyProposals(model, { source, scope, proposal }) {
       override: { fromEnd: d.fromEnd, toEnd: d.toEnd },
       phrase: d.phrase,
     });
+  }
+
+  // Foreign keys defined in the model. One the source already declares is left
+  // to the source; one that inference guessed is replaced by the defined key.
+  const fkColumns = new Map();
+  const sameList = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+  for (const k of proposal.foreignKeys ?? []) {
+    if (removedIds.has(k.from.table) || removedIds.has(k.to.table)) continue;
+    const has = (side) => columnsOf.has(side.table) && side.columns.every((c) => columnsOf.get(side.table).has(c));
+    if (!has(k.from) || !has(k.to)) {
+      broken.push(`${label(k.from.table)} (${k.from.columns.join(', ')}) → ${label(k.to.table)} (${k.to.columns.join(', ')})`);
+      continue;
+    }
+    const same = relationships.findIndex(
+      (r) => !r.drawn && r.from.table === k.from.table && r.to.table === k.to.table && sameList(r.from.columns, k.from.columns),
+    );
+    if (same >= 0 && !relationships[same].inferred) continue;
+    if (same >= 0) relationships.splice(same, 1);
+    relationships.push({
+      id: k.id,
+      name: `fk_${label(k.from.table)}_${k.from.columns.join('_')}`,
+      from: { table: k.from.table, columns: [...k.from.columns] },
+      to: { table: k.to.table, columns: [...k.to.columns] },
+      inferred: false,
+      defined: true,
+    });
+    if (!fkColumns.has(k.from.table)) fkColumns.set(k.from.table, new Set());
+    k.from.columns.forEach((c) => fkColumns.get(k.from.table).add(c));
+  }
+  if (fkColumns.size) {
+    tables = tables.map((t) =>
+      fkColumns.has(t.id) ? { ...t, columns: t.columns.map((c) => (fkColumns.get(t.id).has(c.name) ? { ...c, fk: true } : c)) } : t,
+    );
   }
 
   // Cardinality set on the diagram wins over what the keys imply.
@@ -639,6 +698,75 @@ export function clearRelationship(proposal, rel) {
   return { ...proposal, cardinality };
 }
 
+/** Adds a foreign key defined in the model: { id, from: { table, columns }, to: { table, columns } }. */
+export function addForeignKey(proposal, key) {
+  return { ...proposal, foreignKeys: [...(proposal.foreignKeys ?? []), key] };
+}
+
+/** Removes a defined foreign key, with its cardinality override and pinned connection points. */
+export function removeForeignKey(proposal, id) {
+  const cardinality = { ...(proposal.cardinality ?? {}) };
+  delete cardinality[id];
+  return { ...setAnchor(proposal, id, { source: null, target: null }), cardinality, foreignKeys: (proposal.foreignKeys ?? []).filter((k) => k.id !== id) };
+}
+
+/**
+ * Turns a relationship drawn between two tables into a foreign key. Its pinned
+ * connection points carry over, and so does its line text (with the ends it
+ * was drawn with); otherwise the keys decide the cardinality.
+ */
+export function drawnToForeignKey(proposal, drawnId, key) {
+  const drawn = (proposal.relationships ?? []).find((d) => d.id === drawnId);
+  const anchors = { ...(proposal.anchors ?? {}) };
+  if (anchors[drawnId]) anchors[key.id] = anchors[drawnId];
+  delete anchors[drawnId];
+  const cardinality = { ...(proposal.cardinality ?? {}) };
+  if (drawn?.phrase) {
+    // Drawn from the referenced table, the ends swap with the direction.
+    const reversed = drawn.from.table !== key.from.table;
+    cardinality[key.id] = { fromEnd: reversed ? drawn.toEnd : drawn.fromEnd, toEnd: reversed ? drawn.fromEnd : drawn.toEnd, phrase: drawn.phrase };
+  }
+  return {
+    ...proposal,
+    anchors,
+    cardinality,
+    relationships: (proposal.relationships ?? []).filter((d) => d.id !== drawnId),
+    foreignKeys: [...(proposal.foreignKeys ?? []), key],
+  };
+}
+
+/** Keeps defined foreign keys in step with column renames made in the entity editor. */
+export function renameForeignKeyColumns(foreignKeys, id, renames) {
+  if (!foreignKeys?.length) return foreignKeys;
+  const side = (s) => (s.table === id ? { ...s, columns: s.columns.map((c) => renames[c] ?? c) } : s);
+  return foreignKeys.map((k) => ({ ...k, from: side(k.from), to: side(k.to) }));
+}
+
+/**
+ * The columns a new foreign key from `child` to `parent` would pair up: the
+ * parent's primary key (or `parentColumns` when it has none, or to pick
+ * others), each with the child column that looks like it holds it: the same
+ * name, then <parent>_<column>, then <singular parent>_id for an id key.
+ * Returns [{ parent, child }] with child null where nothing matches.
+ */
+export function suggestForeignKey(child, parent, parentColumns = null) {
+  const keys = parentColumns ?? parent.columns.filter((c) => c.pk).map((c) => c.name);
+  const names = new Map(child.columns.map((c) => [c.name.toLowerCase(), c.name]));
+  const singular = parent.name.toLowerCase().replace(/ies$/, 'y').replace(/(ss|x|ch|sh)es$/, '$1').replace(/s$/, '');
+  const used = new Set();
+  return keys.map((k) => {
+    const lk = k.toLowerCase();
+    const candidates = [
+      `${singular}_${lk}`, `${parent.name.toLowerCase()}_${lk}`,
+      ...(lk === 'id' ? [`${singular}id`] : []),
+      ...(child.id !== parent.id ? [lk] : []),
+    ];
+    const hit = candidates.map((n) => names.get(n)).find((n) => n && !used.has(n)) ?? null;
+    if (hit) used.add(hit);
+    return { parent: k, child: hit };
+  });
+}
+
 /** Columns another entity can reference: primary keys, or every column when a table has none. */
 export function referenceTargets(model, excludeId) {
   const out = [];
@@ -672,6 +800,9 @@ export function removeEntity(proposal, scope, name, { keepReferences = false } =
   const relationships = (proposal.relationships ?? []).filter(
     (d) => keepReferences || (d.from.table !== id && d.to.table !== id),
   );
+  const foreignKeys = (proposal.foreignKeys ?? []).filter(
+    (k) => keepReferences || (k.from.table !== id && k.to.table !== id),
+  );
   const cardinality = Object.fromEntries(
     Object.entries(proposal.cardinality ?? {}).filter(([relId]) => keepReferences || !relId.startsWith(`${id}:proposed:`)),
   );
@@ -683,7 +814,7 @@ export function removeEntity(proposal, scope, name, { keepReferences = false } =
   const derivations = { ...(proposal.derivations ?? {}) };
   if (!keepReferences) delete derivations[id];
   const glossary = keepReferences ? proposal.glossary : moveGlossary(proposal.glossary, id, null);
-  return { ...proposal, tables, positions, levelPositions, relationships, cardinality, star, meta, groups, derivations, glossary };
+  return { ...proposal, tables, positions, levelPositions, relationships, foreignKeys, cardinality, star, meta, groups, derivations, glossary };
 }
 
 /** Adds or replaces (by its previous name) a proposed entity, renaming references to it. */
@@ -709,6 +840,7 @@ export function upsertEntity(proposal, scope, entity, previousName = null) {
   // Drawn relationships and overrides on its own foreign keys follow the rename.
   const moveEnd = (e) => (renamed && e.table === oldId ? { ...e, table: newId } : e);
   const relationships = (proposal.relationships ?? []).map((d) => ({ ...d, from: moveEnd(d.from), to: moveEnd(d.to) }));
+  const foreignKeys = (proposal.foreignKeys ?? []).map((k) => ({ ...k, from: moveEnd(k.from), to: moveEnd(k.to) }));
   const moveRelId = (relId) => (renamed && relId.startsWith(`${oldId}:proposed:`) ? `${newId}${relId.slice(oldId.length)}` : relId);
   const cardinality = Object.fromEntries(Object.entries(proposal.cardinality ?? {}).map(([relId, e]) => [moveRelId(relId), e]));
   const anchors = Object.fromEntries(Object.entries(proposal.anchors ?? {}).map(([relId, a]) => [moveRelId(relId), a]));
@@ -725,7 +857,7 @@ export function upsertEntity(proposal, scope, entity, previousName = null) {
   const groups = (proposal.groups ?? []).map((g) => (renamed ? { ...g, members: g.members.map((m) => (m === oldId ? newId : m)) } : g));
   const derivations = renamed ? moveDerivations(proposal.derivations, oldId, newId) : proposal.derivations;
   const glossary = renamed ? moveGlossary(proposal.glossary, oldId, newId) : proposal.glossary;
-  return { ...proposal, tables, positions, levelPositions, relationships, cardinality, star, meta, anchors, groups, derivations, glossary };
+  return { ...proposal, tables, positions, levelPositions, relationships, foreignKeys, cardinality, star, meta, anchors, groups, derivations, glossary };
 }
 
 /**
@@ -811,6 +943,7 @@ export function retargetContent(content, fromScope, toScope) {
     positions: moveKeys(content.positions),
     levelPositions: Object.fromEntries(Object.entries(content.levelPositions ?? {}).map(([level, pos]) => [level, moveKeys(pos)])),
     relationships: (content.relationships ?? []).map((r) => ({ ...r, from: { ...r.from, table: move(r.from?.table) }, to: { ...r.to, table: move(r.to?.table) } })),
+    foreignKeys: (content.foreignKeys ?? []).map((k) => ({ ...k, from: { ...k.from, table: move(k.from?.table) }, to: { ...k.to, table: move(k.to?.table) } })),
     cardinality: moveKeys(content.cardinality),
     star: moveKeys(content.star),
     excluded: (content.excluded ?? []).map(move),
@@ -853,7 +986,7 @@ export function renameEntity(proposal, scope, id, name, taken = []) {
 
 /**
  * Renames a proposed entity's column and everything that points at it: other
- * tables' foreign keys, drawn relationships, the line's cardinality and
+ * tables' foreign keys (proposed and defined), drawn relationships, the line's cardinality and
  * connection points, star schema keys, derivations (its own and those it is a
  * source of) and its glossary entry. A bad or taken name throws.
  */
@@ -893,6 +1026,7 @@ export function renameColumn(proposal, scope, tableId, column, name) {
     ...proposal,
     tables,
     relationships,
+    foreignKeys: renameForeignKeyColumns(proposal.foreignKeys, tableId, renames),
     cardinality: moveRel(proposal.cardinality),
     anchors: moveRel(proposal.anchors),
     star: renameStarColumns(proposal.star, tableId, renames, remaining),

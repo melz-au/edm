@@ -7,6 +7,10 @@
 // (including cycles). A reference whose target column isn't that table's
 // single-column primary key can't be declared as a foreign key in either
 // dialect, so it is written out commented, with the reason.
+//
+// Foreign keys defined in the data model (see proposals.js) are declared the
+// same way: with their proposed table, and, for the whole model, on existing
+// tables too.
 
 import { END_LABELS } from './proposals.js';
 import { isIntegerType, scd2Columns } from './star.js';
@@ -51,13 +55,18 @@ export function generateDdl(model, { source, only = null, ifNotExists = true, he
   const d = DIALECT[dialect];
   const byId = new Map((model?.tables ?? []).map((t) => [t.id, t]));
   const wanted = (model?.tables ?? []).filter((t) => t.proposed && (!only || only.includes(t.id)));
+  const wantedIds = new Set(wanted.map((t) => t.id));
+  // Defined keys: those of the proposed tables wanted, and for the whole model those of existing tables.
+  const defined = (model?.relationships ?? []).filter(
+    (r) => r.defined && (wantedIds.has(r.from.table) || (!only && !byId.get(r.from.table)?.proposed)),
+  );
 
   const out = [
     ...header.map((h) => `-- ${h}`),
     `-- Dialect: ${d.name}. Review before running: proposals are not checked against the live schema.`,
     '',
   ];
-  if (!wanted.length) return `${out.join('\n')}-- No proposed entities.\n`;
+  if (!wanted.length && !defined.length) return `${out.join('\n')}-- No proposed entities.\n`;
 
   const foreignKeys = [];
   for (const t of wanted) {
@@ -118,10 +127,15 @@ export function generateDdl(model, { source, only = null, ifNotExists = true, he
     }
   }
 
+  for (const r of defined.filter((r) => wantedIds.has(r.from.table))) foreignKeys.push(definedKey(d, r, byId, only));
   if (foreignKeys.length) out.push('-- Relationships', ...foreignKeys, '');
 
+  const onExisting = defined.filter((r) => !wantedIds.has(r.from.table));
+  if (onExisting.length) {
+    out.push('-- Foreign keys defined in the data model on existing tables', ...onExisting.map((r) => definedKey(d, r, byId, only)), '');
+  }
+
   // Relationships drawn on the diagram document the design; they aren't keys.
-  const wantedIds = new Set(wanted.map((t) => t.id));
   const name = (id) => byId.get(id)?.name ?? id;
   const drawn = (model?.relationships ?? []).filter(
     (r) => r.drawn && (wantedIds.has(r.from.table) || wantedIds.has(r.to.table)),
@@ -148,6 +162,26 @@ function foreignKey(d, table, column, target) {
     const why = pk.length
       ? `${target.name}.${targetColumn} isn't ${target.name}'s single-column primary key`
       : `${target.name} has no primary key`;
+    return `-- ${why}; declare one first, or keep this as a documented relationship:\n-- ${stmt}`;
+  }
+  return stmt;
+}
+
+/** A foreign key defined in the data model (a relationship with `defined`), which may span several columns. */
+function definedKey(d, r, byId, only) {
+  const table = byId.get(r.from.table);
+  const target = byId.get(r.to.table);
+  const cols = (list) => list.map(d.quote).join(', ');
+  const what = `${table.name} (${r.from.columns.join(', ')}) → ${target.name} (${r.to.columns.join(', ')})`;
+  const constraint = d.quote(d.constraint(`fk_${table.name}_${r.from.columns.join('_')}`));
+  const stmt = `ALTER TABLE ${qualified(d, table)} ADD CONSTRAINT ${constraint} FOREIGN KEY (${cols(r.from.columns)}) REFERENCES ${qualified(d, target)} (${cols(r.to.columns)});`;
+  if (target.external) return `-- ${what}: ${target.name} is in another schema; check it is there, then:\n-- ${stmt}`;
+  if (target.proposed && only && !only.includes(target.id)) return `-- ${what}: create the proposed ${target.name} first, then:\n-- ${stmt}`;
+  // Both dialects need the referenced columns to be the parent's primary key (Postgres: or unique).
+  const pk = target.columns.filter((c) => c.pk).map((c) => c.name);
+  const isPk = pk.length === r.to.columns.length && r.to.columns.every((c) => pk.includes(c));
+  if (!isPk) {
+    const why = pk.length ? `${target.name} (${r.to.columns.join(', ')}) isn't ${target.name}'s primary key` : `${target.name} has no primary key`;
     return `-- ${why}; declare one first, or keep this as a documented relationship:\n-- ${stmt}`;
   }
   return stmt;

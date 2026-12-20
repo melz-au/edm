@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import Modal from './Modal.jsx';
 import { dialectFor, dialectName, generateDdl } from '../lib/ddl.js';
 
-/** Shows CREATE TABLE statements for proposed entities, to copy or download. */
+/** Shows CREATE TABLE statements for proposed entities, and defined foreign keys, to copy or download. */
 export default function DdlDialog({ source, scope, model, saved, star, only = null, title, onClose }) {
   const [ifNotExists, setIfNotExists] = useState(true);
   const [copied, setCopied] = useState(false);
@@ -32,8 +32,8 @@ export default function DdlDialog({ source, scope, model, saved, star, only = nu
 
   return (
     <Modal
-      title={title ?? 'DDL for proposed entities'}
-      subtitle={`${count} table${count === 1 ? '' : 's'} · ${dialectName(dialectFor(source))}`}
+      title={title ?? 'DDL for the data model'}
+      subtitle={`${count ? `${count} proposed table${count === 1 ? '' : 's'}` : 'Foreign keys'} · ${dialectName(dialectFor(source))}`}
       onClose={onClose}
       wide
       footer={

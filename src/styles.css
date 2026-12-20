@@ -679,6 +679,7 @@ input.invalid { border-color: #f04438 !important; background: #fffbfa; }
   cursor: crosshair;
 }
 .erd-edge.drawn .react-flow__edge-path { stroke: var(--proposed); stroke-width: 1.75; }
+.erd-edge.defined .react-flow__edge-path { stroke: var(--proposed); }
 .erd-edge.overridden .react-flow__edge-path { stroke: var(--proposed); }
 .react-flow__edge.erd-edge { cursor: pointer; }
 .rel-editor {
@@ -1298,3 +1299,15 @@ input.invalid { border-color: #f04438 !important; background: #fffbfa; }
 body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-select: none; }
 .context-menu__rule { border: 0; border-top: 1px solid var(--border); margin: 4px 0; }
 .gp-fullwidth { display: inline-flex; align-items: center; gap: 8px; }
+
+/* Foreign keys defined in the data model */
+.fk-form { border: 1px solid var(--border); border-radius: 6px; padding: 8px; margin: 6px 0; font-size: 13px; background: var(--panel); }
+.fk-form__line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.fk-form select { border: 1px solid var(--border); border-radius: 5px; padding: 3px 6px; font: inherit; font-size: 12px; color: var(--text); background: var(--panel); max-width: 100%; }
+.fk-form__pairs { width: 100%; border-collapse: collapse; margin: 4px 0; }
+.fk-form__pairs th { text-align: left; font-weight: 600; font-size: 11.5px; color: var(--muted); padding: 2px 4px; }
+.fk-form__pairs td { padding: 2px 4px; vertical-align: top; }
+.fk-form__pairs td:first-child select { width: 100%; }
+.fk-form__warn { color: #b54708; margin-top: 2px; }
+.fk-form__actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; }
+.details__rels .fk-remove { margin-left: 4px; }

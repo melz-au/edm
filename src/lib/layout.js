@@ -299,7 +299,7 @@ export function buildGraph(
       // An unspecified ('none') end has no marker.
       markerStart: r.childEnd === 'none' ? undefined : `erd-${r.childEnd ?? 'many'}`,
       markerEnd: r.parentEnd === 'none' ? undefined : `erd-${r.parentEnd ?? 'one'}`,
-      className: ['erd-edge', r.inferred && 'inferred', r.proposed && 'proposed', r.drawn && 'drawn', r.override && 'overridden']
+      className: ['erd-edge', r.inferred && 'inferred', r.proposed && 'proposed', r.drawn && 'drawn', r.defined && 'defined', r.override && 'overridden']
         .filter(Boolean)
         .join(' '),
       data: { relationship: r },
