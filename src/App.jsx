@@ -2328,6 +2328,21 @@ export default function App() {
           {menu && (
             <div className="context-menu" style={{ left: menu.x, top: menu.y }} onContextMenu={(e) => e.preventDefault()}>
               {menu.node && (
+                <>
+                  <button
+                    title="The entity's glossary page: business definitions of it and its attributes"
+                    onClick={() => {
+                      setMenu(null);
+                      setGlossaryAt({ id: menu.node.id, column: null });
+                      setPage('glossary');
+                    }}
+                  >
+                    📖 Open glossary
+                  </button>
+                  <hr className="context-menu__rule" />
+                </>
+              )}
+              {menu.node && (
                 <div className="context-menu__status" role="group" aria-label="Status">
                   <div className="context-menu__heading">Status</div>
                   {ENTITY_STATUSES.map((st) => {

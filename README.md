@@ -349,8 +349,9 @@ adding entities. A package encrypted as a whole (*Encrypt all with password/user
 key*) can't be read; the import says so.
 
 **Business glossary.** **Glossary** in the top bar opens the glossary as its own
-screen, edited like Notion. (The **Glossary** button in a table's details panel
-opens the same screen at that entity.)
+screen, edited like Notion. (The **Glossary** button in a table's details panel,
+or **Open glossary** in an entity's right-click menu, opens the same screen at
+that entity.)
 
 - **Sidebar:** every entity on the diagram, searchable, with a bar showing how
   many of its attributes have a business definition. **Overview** lists all the
