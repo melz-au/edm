@@ -663,3 +663,40 @@ test('suggestForeignKey pairs the parent key with likely columns', () => {
   assert.deepEqual(suggestForeignKey(store, region), [{ parent: 'country', child: 'country' }, { parent: 'code', child: 'region_code' }]);
   assert.deepEqual(suggestForeignKey(store, customers), [{ parent: 'id', child: null }]);
 });
+
+test('data types and primary keys changed in the model: existing tables keep the source in sourceType/sourcePk', async () => {
+  const { setColumnEdit } = await import('./proposals.js');
+  const model = {
+    tables: [
+      { id: 's.customers', name: 'customers', columns: [{ name: 'id', type: 'INT', pk: true, nullable: false }, { name: 'email', type: 'STRING', nullable: true }] },
+      { id: 's.orders', name: 'orders', columns: [{ name: 'id', type: 'BIGINT', pk: false, nullable: false }, { name: 'customer_id', type: 'INT', nullable: false }] },
+    ],
+    relationships: [{ id: 'r', name: 'x', from: { table: 's.orders', columns: ['customer_id'] }, to: { table: 's.customers', columns: ['id'] }, inferred: false }],
+  };
+  const shown = (p, id) => applyProposals(model, { source: 'uc', scope: 's', proposal: p }).model.tables.find((t) => t.id === id);
+  let p = validateProposal({});
+  p = setColumnEdit(p, { scope: 's', source: 'uc', table: shown(p, 's.customers'), column: 'id', patch: { type: 'bigint' } });
+  p = setColumnEdit(p, { scope: 's', source: 'uc', table: shown(p, 's.orders'), column: 'id', patch: { pk: true } });
+  assert.deepEqual(p.columnEdits, { 's.customers': { id: { type: 'BIGINT' } }, 's.orders': { id: { pk: true } } }, 'types are kept in their usual spelling');
+  p = validateProposal(p);
+  const c = shown(p, 's.customers').columns[0];
+  assert.deepEqual([c.type, c.sourceType], ['BIGINT', 'INT']);
+  const o = shown(p, 's.orders').columns[0];
+  assert.deepEqual([o.pk, o.sourcePk], [true, false]);
+  // Setting a type back to what the source says clears the edit.
+  p = setColumnEdit(p, { scope: 's', source: 'uc', table: shown(p, 's.customers'), column: 'id', patch: { type: 'INT' } });
+  assert.deepEqual(Object.keys(p.columnEdits), ['s.orders']);
+  p = setColumnEdit(p, { scope: 's', source: 'uc', table: shown(p, 's.customers'), column: 'email', patch: { type: 'string' } });
+  assert.deepEqual(Object.keys(p.columnEdits), ['s.orders'], 'the same type in another case is no change');
+  assert.throws(() => setColumnEdit(p, { scope: 's', source: 'uc', table: shown(p, 's.orders'), column: 'id', patch: { type: 'nonsense type' } }));
+  assert.throws(() => validateProposal({ columnEdits: { 's.x': { a: { type: 'drop table x;' } } } }), /valid data type/);
+  assert.deepEqual(retargetContent(p, 's', 't').columnEdits, { 't.orders': { id: { pk: true } } });
+
+  // A proposed entity's column changes in the entity.
+  let q = validateProposal({ tables: [{ name: 'lead', columns: [{ name: 'id', type: 'BIGINT', pk: true }, { name: 'code', type: 'STRING', nullable: true }] }] });
+  const lead = () => applyProposals(model, { source: 'uc', scope: 's', proposal: q }).model.tables.find((t) => t.id === 's.lead');
+  q = setColumnEdit(q, { scope: 's', source: 'uc', table: lead(), column: 'code', patch: { pk: true } });
+  q = setColumnEdit(q, { scope: 's', source: 'uc', table: lead(), column: 'code', patch: { type: 'varchar(10)' } });
+  assert.deepEqual(q.tables[0].columns[1], { ...q.tables[0].columns[1], pk: true, nullable: false, type: 'VARCHAR(10)' });
+  assert.deepEqual(q.columnEdits ?? {}, {}, 'nothing recorded against existing tables');
+});

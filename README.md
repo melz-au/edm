@@ -78,6 +78,25 @@ configuration.
 - A table's details panel has a search box above its columns (attributes in
   the logical view) that filters them by name, business name, data type or
   comment.
+- **Edit data types and keys in the columns list** (physical view). Click a
+  column's data type to pick another from the platform's types (the same picker
+  as the glossary). Click **PK** to put a column in the primary key or take it
+  out; the key toggles show when you hover a row. Click **FK** on a column
+  that isn't a foreign key yet to define one from it (see *Define a foreign
+  key* below); click a defined key's **FK** to remove it. Foreign keys the
+  source declares can't be removed here.
+  - A proposed entity's column changes in the entity itself.
+  - For a table from the schema, the change is kept in the data model and the
+    source isn't changed. Changed types are shown in purple, on the diagram
+    too, with what the source says on hover. A changed key has a purple
+    outline. Setting a column back to what the source says clears the change.
+  - A changed primary key decides cardinality like a declared one.
+  - **Generate DDL** lists the changes as `ALTER TABLE` statements under
+    *Changes to existing tables made in the data model*: `ALTER COLUMN …
+    TYPE`, and dropping and re-adding the primary key. On Unity Catalog, it
+    first sets the new key columns `NOT NULL`, and notes that Delta changes a
+    type in place only to widen it.
+  - Data types of existing tables can also be changed on the glossary page.
 - **Sample data** in the details panel shows a table's first 20 rows when you
   choose **Show sample rows**. Columns that look like personal data (by name or
   by their values, as in profiling) are masked on the server and marked
@@ -184,6 +203,8 @@ You can design new tables on top of a schema's ERD and save the result as a
      (`customer_id` for `customers.id`); change any of them. A table without a
      primary key asks which column is referenced. A column whose type differs
      from the key's is flagged, but allowed.
+   - Or click the faint **FK** on a column in the columns list: the form opens
+     with that column already chosen.
    - Or draw a line between the two tables and choose **Make foreign key…** in
      its editor. **Swap ⇄** puts the key in the other table. The line keeps its
      connection points and line text.
@@ -445,8 +466,17 @@ that entity.)
     label. Tables from the schema keep their table name, since that comes from
     the source.
   - The **Table name** and **Business name** properties can also be edited.
-- **Data types:** a proposed entity's data types can be changed from the
-  attributes table or the attribute's peek. The picker lists only types
+- **Drag to fill:** hover a cell in the attributes table and a blue dot shows
+  in its corner. Drag it up or down to copy the cell's value into the cells you
+  pass over, as in Coda or a spreadsheet; they're outlined as you go, and the
+  page scrolls when you reach its edge. **Esc** while dragging cancels. A
+  notice says how many cells were filled, with **Undo** (set values come back,
+  and inferred ones show again). It works in every editable column, data type
+  included (see below), but not on read-only entities.
+- **Data types:** data types can be changed from the attributes table or the
+  attribute's peek. A proposed entity's change in the entity; a table from
+  the schema's are kept in the data model (see *Edit data types and keys*
+  above). The picker lists only types
   Databricks SQL supports, grouped as:
   - Numeric: `BIGINT`, `INT`, `SMALLINT`, `TINYINT`, `DECIMAL(p,s)`, `DOUBLE`,
     `FLOAT`.

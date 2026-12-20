@@ -15,6 +15,9 @@
 //     foreignKeys: [{ id, from: { table, columns: [] }, to: { table, columns: [] } }]
 //              foreign keys defined in the data model, on any table (existing
 //              or proposed): `from` holds the key, `to` is what it references
+//     columnEdits: { [tableId]: { [column]: { type?, pk? } } }
+//              data types and primary key membership changed in the model for
+//              columns of existing tables (a proposed entity's are in `tables`)
 //     cardinality: { [relationshipId]: { fromEnd, toEnd, phrase } },
 //     star: { [tableId]: { role, scd, surrogate, business, grain, identity } },
 //     excluded: [tableId],   source tables of this schema left out of the model
@@ -229,6 +232,23 @@ export function validateProposal(content) {
     if (new Set(from.columns).size !== from.columns.length) throw new ProposalError('A foreign key lists a column twice');
     return { id, from, to };
   });
+  const columnEdits = {};
+  for (const [id, cols] of Object.entries(content.columnEdits ?? {}).slice(0, LIMITS.perTable)) {
+    if (id.length > 300 || !cols || typeof cols !== 'object') continue;
+    for (const [column, e] of Object.entries(cols).slice(0, LIMITS.columns)) {
+      if (!column || column.length > 200 || /[\u0000-\u001f]/.test(column) || !e || typeof e !== 'object') continue;
+      const out = {};
+      const type = str(e.type);
+      if (type) {
+        if (type.length > LIMITS.type || !(TYPE.test(type) || (/[<>]/.test(type) && checkType('uc', type).ok))) {
+          throw new ProposalError(`${column}: "${type}" isn't a valid data type`);
+        }
+        out.type = type;
+      }
+      if (typeof e.pk === 'boolean') out.pk = e.pk;
+      if (Object.keys(out).length) (columnEdits[id] ??= {})[column] = out;
+    }
+  }
   const cardinality = {};
   for (const [id, e] of Object.entries(content.cardinality ?? {}).slice(0, LIMITS.perTable)) {
     if (id.length <= 300) cardinality[id] = ends(e, `Relationship ${id}`);
@@ -308,7 +328,7 @@ export function validateProposal(content) {
     }
   }
   const glossary = cleanGlossary(content.glossary);
-  return { tables: out, positions, levelPositions, relationships, foreignKeys, cardinality, star, excluded, included, meta, anchors, groups, packages, derivations, glossary };
+  return { tables: out, positions, levelPositions, relationships, foreignKeys, columnEdits, cardinality, star, excluded, included, meta, anchors, groups, packages, derivations, glossary };
 }
 
 /** Model levels that can have a layout of their own (physical's is `positions`). */
@@ -521,10 +541,10 @@ export function addIncludedTables(model, included = [], others = new Map()) {
  */
 export function applyProposals(model, { source, scope, proposal }) {
   const empty = !proposal?.tables?.length && !proposal?.relationships?.length && !Object.keys(proposal?.cardinality ?? {}).length
-    && !proposal?.excluded?.length && !proposal?.foreignKeys?.length;
+    && !proposal?.excluded?.length && !proposal?.foreignKeys?.length && !Object.keys(proposal?.columnEdits ?? {}).length;
   if (!model || !scope || empty) return { model, built: [], broken: [], removed: [] };
   const { model: kept, removed } = excludeTables(model, proposal.excluded);
-  model = kept;
+  model = withColumnEdits(kept, proposal.columnEdits);
   const existing = new Set(model.tables.filter((t) => !t.external).map((t) => t.id));
   const built = [];
   const added = [];
@@ -644,6 +664,80 @@ export function applyProposals(model, { source, scope, proposal }) {
       : rel,
   );
   return { model: { ...model, tables, relationships: withOverrides }, built, broken, removed };
+}
+
+/**
+ * Applies data types and primary keys changed in the model to existing
+ * tables. A changed column keeps what the source says in `sourceType` or
+ * `sourcePk`, so it can be shown and undone.
+ */
+function withColumnEdits(model, edits = {}) {
+  if (!Object.keys(edits ?? {}).length) return model;
+  const tables = model.tables.map((t) => {
+    const e = edits[t.id];
+    if (!e || t.proposed) return t;
+    return {
+      ...t,
+      columns: t.columns.map((c) => {
+        const x = e[c.name];
+        if (!x) return c;
+        const out = { ...c };
+        if (x.type && x.type.toLowerCase() !== String(c.type).toLowerCase()) Object.assign(out, { type: x.type, displayType: undefined, sourceType: c.type });
+        if (typeof x.pk === 'boolean' && x.pk !== Boolean(c.pk)) Object.assign(out, { pk: x.pk, sourcePk: Boolean(c.pk) });
+        return out;
+      }),
+    };
+  });
+  return { ...model, tables };
+}
+
+/**
+ * Changes a column's data type (`{ type }`) or whether it is part of the
+ * primary key (`{ pk }`). A proposed entity's column changes in the entity
+ * itself; an existing table's is recorded in `columnEdits`, and setting it
+ * back to what the source says clears the edit. `table` is the table as shown
+ * (from applyProposals). A bad type throws.
+ */
+export function setColumnEdit(proposal, { scope, source, table, column, patch }) {
+  const col = table.columns.find((c) => c.name === column);
+  if (!col) throw new ProposalError(`${table.name} has no column called ${column}`);
+  let type;
+  if (patch.type !== undefined) {
+    const checked = checkType(source, patch.type);
+    if (!checked.ok) throw new ProposalError(checked.error);
+    type = checked.type;
+  }
+  if (table.proposed) {
+    let next = type !== undefined ? setColumnType(proposal, scope, source, table.id, column, type) : proposal;
+    if (typeof patch.pk === 'boolean') {
+      const tables = next.tables.map((t) =>
+        proposedTableId(scope, t.name) === table.id
+          ? { ...t, columns: t.columns.map((c) => (c.name === column ? { ...c, pk: patch.pk, nullable: patch.pk ? false : c.nullable } : c)) }
+          : t,
+      );
+      next = validateProposal({ ...next, tables });
+    }
+    return next;
+  }
+  if (table.external) throw new ProposalError(`${table.name} is in another schema; add it to the model to change it.`);
+  const edits = { ...(proposal.columnEdits ?? {}) };
+  const forTable = { ...(edits[table.id] ?? {}) };
+  const edit = { ...(forTable[column] ?? {}) };
+  if (type !== undefined) {
+    // The same type in another case is no change (bigint, BIGINT).
+    if (type.toLowerCase() === (col.sourceType ?? col.type).toLowerCase()) delete edit.type;
+    else edit.type = type;
+  }
+  if (typeof patch.pk === 'boolean') {
+    const original = col.sourcePk ?? Boolean(col.pk);
+    if (patch.pk === original) delete edit.pk;
+    else edit.pk = patch.pk;
+  }
+  if (Object.keys(edit).length) forTable[column] = edit;
+  else delete forTable[column];
+  if (Object.keys(forTable).length) edits[table.id] = forTable;
+  else delete edits[table.id];
+  return { ...proposal, columnEdits: edits };
 }
 
 /**
@@ -944,6 +1038,7 @@ export function retargetContent(content, fromScope, toScope) {
     levelPositions: Object.fromEntries(Object.entries(content.levelPositions ?? {}).map(([level, pos]) => [level, moveKeys(pos)])),
     relationships: (content.relationships ?? []).map((r) => ({ ...r, from: { ...r.from, table: move(r.from?.table) }, to: { ...r.to, table: move(r.to?.table) } })),
     foreignKeys: (content.foreignKeys ?? []).map((k) => ({ ...k, from: { ...k.from, table: move(k.from?.table) }, to: { ...k.to, table: move(k.to?.table) } })),
+    columnEdits: moveKeys(content.columnEdits),
     cardinality: moveKeys(content.cardinality),
     star: moveKeys(content.star),
     excluded: (content.excluded ?? []).map(move),

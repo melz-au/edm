@@ -65,7 +65,7 @@ import {
   placeNodes,
   proposedTableId,
   setAttributeGlossary,
-  setColumnType,
+  setColumnEdit,
   renameColumn,
   renameEntity,
   LAYOUT_LEVELS,
@@ -1746,7 +1746,7 @@ export default function App() {
     { id: 'history', label: 'History…', onClick: () => modelPanel.current?.history(), hidden: !savedModel },
     { id: 'close', label: 'Close model', onClick: () => confirmDiscard() && closeModel(), hidden: !savedModel, title: 'Back to the schema alone' },
     { heading: 'Generate' },
-    { id: 'ddl', label: 'Generate DDL', onClick: () => setDialog({ type: 'ddl', only: null }), disabled: !proposal.tables.length && !proposal.foreignKeys?.length },
+    { id: 'ddl', label: 'Generate DDL', onClick: () => setDialog({ type: 'ddl', only: null }), disabled: !proposal.tables.length && !proposal.foreignKeys?.length && !Object.keys(proposal.columnEdits ?? {}).length },
     {
       id: 'profile',
       label: profiling ? `Profiling ${profiling.done}/${profiling.total} tables…` : 'Profile data',
@@ -1833,6 +1833,21 @@ export default function App() {
           onNavigate={setGlossaryAt}
           onEntityChange={(id, patch) => setEntityMeta(id, patch)}
           onAttributeChange={(id, column, patch) => editProposal(setAttributeGlossary(proposal, scope, id, column, patch))}
+          onFillCells={(id, key, cells) => {
+            // A drag to fill: every cell in one change, so it saves (and undoes) as one.
+            try {
+              let next = proposal;
+              const table = merged.model?.tables.find((t) => t.id === id);
+              for (const { column, value } of cells) {
+                next = key === 'type'
+                  ? setColumnEdit(next, { scope, source, table, column, patch: { type: value } })
+                  : setAttributeGlossary(next, scope, id, column, { [key]: value });
+              }
+              editProposal(next);
+            } catch (err) {
+              setNotice(`Could not fill: ${err.message}`);
+            }
+          }}
           physical={physical}
           onRename={(id, name) => {
             // Throws when the name can't be used; the page shows why.
@@ -1860,7 +1875,8 @@ export default function App() {
           source={source}
           onTypeChange={(id, column, type) => {
             try {
-              editProposal(setColumnType(proposal, scope, source, id, column, type));
+              const table = merged.model?.tables.find((t) => t.id === id);
+              editProposal(setColumnEdit(proposal, { scope, source, table, column, patch: { type } }));
             } catch (err) {
               setNotice(`Could not change the data type: ${err.message}`);
             }
@@ -2575,6 +2591,8 @@ export default function App() {
                 setGlossaryAt({ id: selectedTable.id, column: column ?? null });
                 setPage('glossary');
               }}
+              source={source}
+              onColumnEdit={scope && !selectedTable.external ? (column, patch) => editProposal(setColumnEdit(proposal, { scope, source, table: selectedTable, column, patch })) : null}
               fkTables={fkTables}
               onAddForeignKey={scope && !selectedTable.external && level !== 'conceptual' ? (key) => editProposal(addForeignKey(proposal, { id: newForeignKeyId(), ...key })) : null}
               onRemoveForeignKey={scope ? (id) => editProposal(removeForeignKey(proposal, id)) : null}

@@ -154,7 +154,7 @@ function TableNode({ data }) {
             {categorical?.has(c.name) && !pii?.has(c.name) && <span className="key cat" title="Categorical field">CAT</span>}
           </span>
           <span className={`table-node__col${c.nullable ? '' : ' required'}${derived?.[c.name] ? ' derived' : ''}`}>{c.label ?? c.name}</span>
-          <span className="table-node__type">{c.displayType ?? c.type}</span>
+          <span className={`table-node__type${c.sourceType !== undefined ? ' edited' : ''}`} title={c.sourceType !== undefined ? `Changed in this data model; the source says ${c.sourceType}` : undefined}>{c.displayType ?? c.type}</span>
           <Handle type="source" position={Position.Right} id={`${c.name}-out`} className="erd-handle" />
         </div>
       ))}

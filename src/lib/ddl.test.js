@@ -131,3 +131,16 @@ test('foreign keys defined in the model are declared, on proposed and existing t
   assert.match(generateDdl(keysOnly, { source: 'lakebase' }), /fk_workorder_assetnum/);
   assert.match(generateDdl(keysOnly, { source: 'lakebase', only: [] }), /No proposed entities/);
 });
+
+test('types and primary keys changed on existing tables are altered in the DDL', () => {
+  const base = existing('main', 'maximo');
+  const p = validateProposal({ columnEdits: { 'main.maximo.asset': { siteid: { type: 'VARCHAR(20)', pk: true } } } });
+  const { model } = applyProposals(base, { source: 'uc', scope: 'main.maximo', proposal: p });
+  const sql = generateDdl(model, { source: 'uc' });
+  assert.match(sql, /-- Changes to existing tables made in the data model/);
+  assert.match(sql, /ALTER TABLE `main`\.`maximo`\.`asset` ALTER COLUMN `siteid` TYPE VARCHAR\(20\);/);
+  assert.match(sql, /DROP PRIMARY KEY IF EXISTS;\nALTER TABLE `main`\.`maximo`\.`asset` ALTER COLUMN `siteid` SET NOT NULL;\nALTER TABLE `main`\.`maximo`\.`asset` ADD CONSTRAINT `pk_asset` PRIMARY KEY \(`assetnum`, `siteid`\);/);
+  const pg = generateDdl(applyProposals(existing(null, 'maximo'), { source: 'lakebase', scope: 'maximo', proposal: validateProposal({ columnEdits: { 'maximo.asset': { siteid: { type: 'varchar(20)' } } } }) }).model, { source: 'lakebase' });
+  assert.match(pg, /ALTER TABLE "maximo"\."asset" ALTER COLUMN "siteid" TYPE varchar\(20\) USING "siteid"::varchar\(20\); -- was text/);
+  assert.match(generateDdl(model, { source: 'uc', only: [] }), /No proposed entities/);
+});

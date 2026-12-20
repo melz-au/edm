@@ -530,7 +530,7 @@ function AttributePeek({ entityLabel, entityName, attribute, index, count, readO
           <Property
             icon={ICON.dataType}
             label="Data type"
-            hint={onTypeChange ? `A ${source === 'lakebase' ? 'Lakebase (Postgres)' : 'Databricks'} type; it goes into the entity’s DDL.` : 'Data types of tables already in the schema are changed in the source.'}
+            hint={onTypeChange ? (proposed ? `A ${source === 'lakebase' ? 'Lakebase (Postgres)' : 'Databricks'} type; it goes into the entity’s DDL.` : 'Changed in this data model (and its DDL); the source isn’t changed.') : 'Data types of tables from another schema are changed in their source.'}
           >
             <div className="gp-typeprop">
               <Editable
@@ -623,6 +623,7 @@ export default function GlossaryPage({
   onNavigate,
   onEntityChange,
   onAttributeChange,
+  onFillCells,
   onShowOnDiagram,
   source,
   onTypeChange,
@@ -633,6 +634,13 @@ export default function GlossaryPage({
   const [query, setQuery] = useState('');
   const [attrQuery, setAttrQuery] = useState('');
   const [missingOnly, setMissingOnly] = useState(false);
+  const [fill, setFill] = useState(null); // { key, from, to } while a fill handle is dragged
+  const [filled, setFilled] = useState(null); // { table, key, count, value, undo } after a fill, for Undo
+  useEffect(() => {
+    if (!filled) return undefined;
+    const t = setTimeout(() => setFilled(null), 10000);
+    return () => clearTimeout(t);
+  }, [filled]);
   const [hiddenColumns, setHiddenColumns] = useHiddenColumns();
   // Full width and column widths: one choice for every entity, kept in this browser.
   const [fullWidth, setFullWidth] = useStoredState('erd.glossary.fullWidth', false, (v) => typeof v === 'boolean');
@@ -794,8 +802,79 @@ export default function GlossaryPage({
   const derivations = derivationsOf(table.id) ?? {};
   const saveAttr = (column, patch) => onAttributeChange(table.id, column, patch);
   // Data types are the model's own only for proposed entities; schema tables are changed in the source.
-  const saveType = !readOnly && table.proposed && onTypeChange ? (column, type) => onTypeChange(table.id, column, type) : null;
+  const saveType = !readOnly && !table.external && onTypeChange ? (column, type) => onTypeChange(table.id, column, type) : null;
   const saveName = !readOnly && table.proposed && onRenameColumn ? (column, name) => onRenameColumn(table.id, column, name) : null;
+
+  // Drag to fill (as in Coda): a cell's handle, dragged up or down the column,
+  // copies its value into the cells it passes over.
+  const canFill = (k) => Boolean(onFillCells) && (k === 'type' ? Boolean(saveType) : !readOnly);
+  const cellValue = (a, k) => (k === 'type' ? a.column.type : a.fields[k]?.value ?? '');
+  const startFill = (e, k, i) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const handle = e.currentTarget;
+    handle.setPointerCapture?.(e.pointerId);
+    let to = i;
+    setFill({ key: k, from: i, to });
+    const move = (ev) => {
+      const row = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('tr[data-fill-row]');
+      if (row) {
+        to = Number(row.dataset.fillRow);
+        setFill({ key: k, from: i, to });
+      }
+      // Near the top or bottom of the page, scroll it so the fill can go on.
+      const box = mainRef.current?.getBoundingClientRect();
+      if (box && ev.clientY > box.bottom - 40) mainRef.current.scrollBy(0, 18);
+      else if (box && ev.clientY < box.top + 60) mainRef.current.scrollBy(0, -18);
+    };
+    const done = (apply) => {
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', up);
+      handle.removeEventListener('pointercancel', cancel);
+      window.removeEventListener('keydown', esc, true);
+      setFill(null);
+      if (!apply || to === i) return;
+      const value = cellValue(rows[i], k);
+      const targets = rows.slice(Math.min(i, to), Math.max(i, to) + 1).filter((_, j) => j + Math.min(i, to) !== i);
+      // What Undo puts back: set values, or nothing so the inferred value shows again.
+      const undo = targets.map((a) => ({
+        column: a.column.name,
+        value: k === 'type' ? a.column.type : a.fields[k]?.from === 'set' ? a.fields[k].value : '',
+      }));
+      onFillCells(table.id, k, targets.map((a) => ({ column: a.column.name, value })));
+      setFilled({ table: table.id, key: k, count: targets.length, value, undo });
+    };
+    const up = () => done(true);
+    const cancel = () => done(false);
+    const esc = (ev) => {
+      if (ev.key === 'Escape') {
+        ev.stopPropagation();
+        done(false);
+      }
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', up);
+    handle.addEventListener('pointercancel', cancel);
+    window.addEventListener('keydown', esc, true);
+  };
+  const fillClass = (k, i) => {
+    if (!fill || fill.key !== k) return '';
+    const lo = Math.min(fill.from, fill.to);
+    const hi = Math.max(fill.from, fill.to);
+    if (i < lo || i > hi) return '';
+    return ` gp-fill-range${i === fill.from ? ' gp-fill-src' : ''}${i === lo ? ' gp-fill-top' : ''}${i === hi ? ' gp-fill-bottom' : ''}`;
+  };
+  const fillHandle = (k, i, name) =>
+    canFill(k) && (
+      <span
+        className="gp-fill"
+        role="presentation"
+        title="Drag up or down to copy this value into other rows"
+        aria-label={`Fill from ${name}`}
+        onPointerDown={(e) => startFill(e, k, i)}
+      />
+    );
 
   return (
     <div className={`gp${peek ? ' gp--peek' : ''}`}>
@@ -909,7 +988,7 @@ export default function GlossaryPage({
           </div>
           <div className="gp-db">
             <table
-              className={`gp-table gp-table--edit gp-table--sizable${attrSizing.sized ? ' gp-table--sized' : ''}`}
+              className={`gp-table gp-table--edit gp-table--sizable${attrSizing.sized ? ' gp-table--sized' : ''}${fill ? ' gp-table--filling' : ''}`}
               ref={attrSizing.tableRef}
               style={attrSizing.tableStyle(['title', ...columns].map((k) => [k, defaultWidth(k)]))}
             >
@@ -932,10 +1011,10 @@ export default function GlossaryPage({
                 </tr>
               </thead>
               <tbody>
-                {rows.map((a) => {
+                {rows.map((a, i) => {
                   const c = a.column;
                   return (
-                    <tr key={c.name} className={peek?.column.name === c.name ? 'gp-row--open' : undefined}>
+                    <tr key={c.name} data-fill-row={i} className={peek?.column.name === c.name ? 'gp-row--open' : undefined}>
                       <td className="gp-col--title">
                         <div className="gp-titlecell">
                           <button type="button" className="gp-rowlink" onClick={() => onNavigate({ id: table.id, column: c.name })}>
@@ -949,7 +1028,7 @@ export default function GlossaryPage({
                         </div>
                       </td>
                       {columns.map((k) => k === 'type' ? (
-                        <td key={k}>
+                        <td key={k} className={`gp-fillable${fillClass(k, i)}`.trim()}>
                           <Editable
                             field={{ value: saveType ? c.type : c.displayType ?? c.type, from: 'set' }}
                             kind="type"
@@ -959,9 +1038,10 @@ export default function GlossaryPage({
                             className="gp-cell"
                             onSave={saveType ? (t) => saveType(c.name, t) : null}
                           />
+                          {fillHandle(k, i, c.label ?? c.name)}
                         </td>
                       ) : (
-                        <td key={k} className={WIDE.has(k) ? 'gp-col--wide' : undefined}>
+                        <td key={k} className={`gp-fillable${WIDE.has(k) ? ' gp-col--wide' : ''}${fillClass(k, i)}`}>
                           <Editable
                             field={a.fields[k]}
                             kind={kindOf(k)}
@@ -972,6 +1052,7 @@ export default function GlossaryPage({
                             className="gp-cell"
                             onSave={(v) => saveAttr(c.name, { [k]: v })}
                           />
+                          {fillHandle(k, i, c.label ?? c.name)}
                         </td>
                       ))}
                     </tr>
@@ -989,7 +1070,25 @@ export default function GlossaryPage({
           </div>
           <div className="gp-db__foot small muted">
             {rows.length} of {n} attributes · <span className="gp-inferred">Grey italic</span> values are inferred from the model; click one to set your own.
+            {onFillCells && !readOnly && <> Drag a cell's corner dot up or down to fill other rows.</>}
           </div>
+          {filled?.table === table.id && (
+            <div className="gp-filled" role="status">
+              Filled {filled.count} {filled.count === 1 ? 'cell' : 'cells'} of {columnLabel(filled.key)} with{' '}
+              {filled.value ? <strong>{String(filled.value).length > 40 ? `${String(filled.value).slice(0, 40)}…` : filled.value}</strong> : 'nothing'}
+              <button
+                type="button"
+                className="gp-ghost small"
+                onClick={() => {
+                  onFillCells(filled.table, filled.key, filled.undo);
+                  setFilled(null);
+                }}
+              >
+                Undo
+              </button>
+              <button type="button" className="gp-ghost small" aria-label="Dismiss" onClick={() => setFilled(null)}>×</button>
+            </div>
+          )}
         </div>
       </main>
       {peek && (
