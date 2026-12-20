@@ -2,13 +2,16 @@
 // from and how it is filled. Saved with the data model under `glossary`:
 //
 //   glossary: { [tableId]: {
-//     entity:  { authoritativeSource },
-//     columns: { [column]: { definition, sourceAttribute, authoritativeSource,
-//                            attributeType, derivationType, derivationRule,
-//                            lookupTable, defaultRule, notes } } } }
+//     columns: { [column]: { definition, sourceAttribute, attributeType,
+//                            derivationType, derivationRule, lookupTable,
+//                            defaultRule, notes } } } }
 //
 // The entity's business definition and notes are its model metadata
 // (meta.description and meta.notes), so they are written in one place only.
+// `sourceAttribute` is shown as the attribute's authoritative source. (Older
+// models also kept a separate `authoritativeSource` per attribute and per
+// entity: the attribute's carries over into `sourceAttribute` where that is
+// empty, and the entity's is dropped.)
 // A proposed entity's attribute definition is its column comment (it goes into
 // the DDL too), and a derived column's rule is its derivation's rule.
 //
@@ -22,8 +25,7 @@
 
 export const ATTRIBUTE_FIELDS = [
   { key: 'definition', label: 'Business definition', long: true },
-  { key: 'sourceAttribute', label: 'Source system attribute' },
-  { key: 'authoritativeSource', label: 'Authoritative source' },
+  { key: 'sourceAttribute', label: 'Authoritative source' },
   { key: 'attributeType', label: 'Attribute type' },
   { key: 'derivationType', label: 'Derivation type' },
   { key: 'derivationRule', label: 'Derivation rule', long: true, code: true },
@@ -55,6 +57,8 @@ const clip = (key, v) => str(v).slice(0, ATTRIBUTE_FIELDS.find((f) => f.key === 
 export function cleanAttribute(a) {
   if (!a || typeof a !== 'object') return null;
   const out = {};
+  // Older models kept the authoritative source as a field of its own.
+  if (!str(a.sourceAttribute) && str(a.authoritativeSource)) a = { ...a, sourceAttribute: a.authoritativeSource };
   for (const k of KEYS) {
     let v = clip(k, a[k]);
     if (RENAMED[k] && Object.hasOwn(RENAMED[k], v)) v = RENAMED[k][v];
@@ -68,33 +72,22 @@ export function cleanGlossary(glossary) {
   const out = {};
   for (const [id, g] of Object.entries(glossary && typeof glossary === 'object' ? glossary : {}).slice(0, LIMIT.tables)) {
     if (typeof id !== 'string' || id.length > 300 || !g || typeof g !== 'object') continue;
-    const entity = { authoritativeSource: clip('authoritativeSource', g.entity?.authoritativeSource) };
     const columns = {};
     for (const [col, a] of Object.entries(g.columns && typeof g.columns === 'object' ? g.columns : {}).slice(0, LIMIT.columns)) {
       const clean = col.length <= 200 && cleanAttribute(a);
       if (clean) columns[col] = clean;
     }
-    const hasEntity = Boolean(entity.authoritativeSource);
-    if (hasEntity || Object.keys(columns).length) out[id] = { ...(hasEntity && { entity }), ...(Object.keys(columns).length && { columns }) };
+    if (Object.keys(columns).length) out[id] = { columns };
   }
   return out;
 }
 
 const withTable = (glossary, id, next) => {
   const out = { ...(glossary ?? {}) };
-  const hasEntity = Boolean(next.entity?.authoritativeSource);
-  const hasColumns = next.columns && Object.keys(next.columns).length;
-  if (hasEntity || hasColumns) out[id] = { ...(hasEntity && { entity: next.entity }), ...(hasColumns && { columns: next.columns }) };
+  if (next.columns && Object.keys(next.columns).length) out[id] = { columns: next.columns };
   else delete out[id];
   return out;
 };
-
-/** Sets the entity-level glossary fields kept in the glossary (authoritativeSource). */
-export function setGlossaryEntity(glossary, id, patch) {
-  const cur = glossary?.[id] ?? {};
-  const entity = { authoritativeSource: clip('authoritativeSource', { ...cur.entity, ...patch }.authoritativeSource) };
-  return withTable(glossary, id, { ...cur, entity });
-}
 
 /** Sets glossary fields for one attribute (fields set to '' or null are cleared). */
 export function setGlossaryAttribute(glossary, id, column, patch) {
@@ -171,20 +164,16 @@ export function inferAttributeType(column) {
  *   relationships: the model's relationships (for lookup tables)
  *   labelOf:       table id -> name to show
  *
- * Returns { entity: { definition, authoritativeSource, notes }, attributes:
+ * Returns { entity: { definition, notes }, attributes:
  *   [{ column, fields: { [key]: { value, from } } }] }
  */
 export function glossaryEntry({ table, glossary, meta, derivations = {}, relationships = [], labelOf = (id) => id }) {
   const g = glossary?.[table.id] ?? {};
   const scope = table.id.includes('.') ? table.id.slice(0, table.id.lastIndexOf('.')) : null;
-  const entitySource = g.entity?.authoritativeSource
-    ? { value: g.entity.authoritativeSource, from: 'set' }
-    : scope && !table.proposed
-      ? { value: scope, from: 'inferred' }
-      : { value: null, from: null };
+  // Without lineage, an attribute's authoritative source defaults to the schema its table comes from.
+  const schemaSource = scope && !table.proposed ? scope : null;
   const entity = {
     definition: meta?.description ? { value: meta.description, from: 'set' } : table.comment ? { value: table.comment, from: 'model' } : { value: null, from: null },
-    authoritativeSource: entitySource,
     notes: meta?.notes ? { value: meta.notes, from: 'set' } : { value: null, from: null },
   };
 
@@ -200,8 +189,8 @@ export function glossaryEntry({ table, glossary, meta, derivations = {}, relatio
     const lookup = c.references?.table ?? lookups.get(c.name);
     const inferred = {
       definition: c.comment ? { value: c.comment, from: 'model' } : null,
-      sourceAttribute: d?.sources?.length ? { value: d.sources.map((s) => `${labelOf(s.table)}.${s.column}`).join(', '), from: 'model' } : null,
-      authoritativeSource: entitySource.value ? { value: entitySource.value, from: 'inferred' } : null,
+      sourceAttribute: d?.sources?.length ? { value: d.sources.map((s) => `${labelOf(s.table)}.${s.column}`).join(', '), from: 'model' }
+        : schemaSource ? { value: schemaSource, from: 'inferred' } : null,
       attributeType: { value: inferAttributeType(c), from: 'inferred' },
       derivationType: { value: d ? 'Derived - Filtered Subtype' : lookup ? 'Lookup' : 'Direct Mapping', from: 'inferred' },
       derivationRule: d?.rule ? { value: d.rule, from: 'model' } : null,

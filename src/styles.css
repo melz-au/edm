@@ -1192,12 +1192,6 @@ input.invalid { border-color: #f04438 !important; background: #fffbfa; }
 
 /* Sidebar top: Actions menu, Settings, and where the diagram comes from */
 .sidebar__toolbar { display: flex; gap: 8px; align-items: center; }
-.sidebar__where {
-  display: block; width: 100%; margin-top: 8px; padding: 4px 6px; text-align: left;
-  background: var(--bg); border: 1px solid var(--border); border-radius: 6px; color: var(--text);
-  cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; font-size: 12px;
-}
-.sidebar__where:hover { border-color: var(--edge); }
 
 .actions-menu { position: relative; }
 .actions-menu__list {
@@ -1280,3 +1274,27 @@ input.invalid { border-color: #f04438 !important; background: #fffbfa; }
 .status-dot.approved { background: #12b76a; }
 .status-dot.remove { background: var(--status-remove); }
 .bulk-bar__status { font-size: 12px; padding: 3px 4px; }
+
+/* Glossary: full width and resizable columns */
+.gp-page--full { max-width: none; }
+.gp-db__tools { display: flex; align-items: center; gap: 8px; margin: 4px 0 6px; }
+.gp-table--sizable th { position: relative; overflow: hidden; text-overflow: ellipsis; }
+/* Once sized, the columns' widths rule: minimum widths no longer apply. */
+.gp-table--sized td, .gp-table--sized .gp-col--title, .gp-table--sized .gp-col--wide,
+.gp-table--sized td:nth-child(2) { min-width: 0; }
+.gp-table--sizable td { overflow: hidden; overflow-wrap: break-word; }
+/* Short values (data types, tags) are cut off with an ellipsis rather than split mid-word. */
+.gp-table--sizable td code, .gp-table--sizable td .gp-tag { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; display: inline-block; vertical-align: top; }
+.col-resize {
+  position: absolute; top: 0; right: -3px; bottom: 0; width: 7px; z-index: 1;
+  cursor: col-resize; touch-action: none;
+}
+.col-resize::after {
+  content: ''; position: absolute; top: 4px; bottom: 4px; left: 3px; width: 2px; border-radius: 1px;
+  background: transparent; transition: background 0.1s;
+}
+.col-resize:hover::after, .col-resize:focus-visible::after { background: var(--n-blue, #2383e2); }
+.col-resize:focus-visible { outline: none; }
+body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-select: none; }
+.context-menu__rule { border: 0; border-top: 1px solid var(--border); margin: 4px 0; }
+.gp-fullwidth { display: inline-flex; align-items: center; gap: 8px; }

@@ -29,7 +29,7 @@ import DtsxDialog from './components/DtsxDialog.jsx';
 import PackageSource from './components/PackageSource.jsx';
 import Modal from './components/Modal.jsx';
 import { applyDtsxProposal, tracePackages } from './lib/dtsx.js';
-import { renameGlossaryColumns, setGlossaryEntity } from './lib/glossary.js';
+import { renameGlossaryColumns } from './lib/glossary.js';
 import GlossaryPage from './components/GlossaryPage.jsx';
 import { lineageOf } from './lib/lineage.js';
 import { useEscape } from './lib/escape.js';
@@ -1821,10 +1821,7 @@ export default function App() {
           }
           at={glossaryAt}
           onNavigate={setGlossaryAt}
-          onEntityChange={(id, patch) => {
-            if ('authoritativeSource' in patch) editProposal({ ...proposal, glossary: setGlossaryEntity(proposal.glossary, id, patch) });
-            else setEntityMeta(id, patch);
-          }}
+          onEntityChange={(id, patch) => setEntityMeta(id, patch)}
           onAttributeChange={(id, column, patch) => editProposal(setAttributeGlossary(proposal, scope, id, column, patch))}
           physical={physical}
           onRename={(id, name) => {
@@ -1878,14 +1875,6 @@ export default function App() {
                 ⚙ Settings
               </button>
             </div>
-            <button className="sidebar__where small" onClick={() => setShowSettings(true)} title="Change the source or schema in Settings">
-              <span className="muted">{source === 'blank' ? 'Blank canvas' : sourceLabel(pickSource)}</span>{' '}
-              {source === 'blank'
-                ? <span className="muted">(no schema)</span>
-                : pickSource === 'demo'
-                  ? null
-                  : <strong>{pickSource === 'uc' ? (pickCatalog && pickSchema ? `${pickCatalog}.${pickSchema}` : 'choose a schema…') : pickSchema || 'choose a schema…'}</strong>}
-            </button>
             {pendingModel && <div className="muted small">Opening {pendingModel.name}…</div>}
           </section>
 
@@ -2335,6 +2324,21 @@ export default function App() {
 
           {menu && (
             <div className="context-menu" style={{ left: menu.x, top: menu.y }} onContextMenu={(e) => e.preventDefault()}>
+              {menu.node && (
+                <>
+                  <button
+                    title="The entity's glossary page: business definitions of it and its attributes"
+                    onClick={() => {
+                      setMenu(null);
+                      setGlossaryAt({ id: menu.node.id, column: null });
+                      setPage('glossary');
+                    }}
+                  >
+                    📖 Open glossary
+                  </button>
+                  <hr className="context-menu__rule" />
+                </>
+              )}
               {menu.node && (
                 <div className="context-menu__status" role="group" aria-label="Status">
                   <div className="context-menu__heading">Status</div>

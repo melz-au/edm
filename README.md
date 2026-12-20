@@ -87,13 +87,12 @@ configuration.
 
 ## Sidebar: Actions and Settings
 
-The top of the sidebar has two buttons and a line showing where the diagram
-comes from:
+The top of the sidebar has two buttons:
 
 - **⚙ Settings** chooses the **Source** (Unity Catalog, Lakebase or Demo), the
   **Catalog** and **Schema**, the **Connector lines** (right-angled, curved or
   straight) and what the **Scroll wheel** does. Choices apply
-  as you make them. Clicking the source line under the buttons opens it too.
+  as you make them.
 - **Actions ▾** holds everything you do with a data model:
   - **Data model:** + New blank model, Open a data model…, Save as…,
     Rename…, History…, Close model
@@ -350,14 +349,15 @@ adding entities. A package encrypted as a whole (*Encrypt all with password/user
 key*) can't be read; the import says so.
 
 **Business glossary.** **Glossary** in the top bar opens the glossary as its own
-screen, edited like Notion. (The **Glossary** button in a table's details panel
-opens the same screen at that entity.)
+screen, edited like Notion. (The **Glossary** button in a table's details panel,
+or **Open glossary** in an entity's right-click menu, opens the same screen at
+that entity.)
 
 - **Sidebar:** every entity on the diagram, searchable, with a bar showing how
   many of its attributes have a business definition. **Overview** lists all the
   entities with their definitions and coverage.
-- **An entity's page:** its title, then properties (authoritative source,
-  attribute count, coverage), then its **Business definition** and **Notes**
+- **An entity's page:** its title, then properties (attribute count,
+  coverage), then its **Business definition** and **Notes**
   (the entity's Description and Notes) as blocks, then its **Attributes** as a
   table. **Show on diagram** goes back to the diagram with the table selected.
   **Export CSV** writes the entry with one row per attribute.
@@ -386,10 +386,18 @@ opens the same screen at that entity.)
   table can show. Switch each on or off, or use **Show all** / **Hide all**. The
   attribute itself is always shown, and Derivation rule and Notes start hidden.
   The choice applies to every entity's table and is kept in this browser.
+- **Full width and column widths:** the **Full width** switch in the top-right
+  corner lets the glossary page (overview and entity pages: title, properties,
+  definition and tables) use all the width next to the sidebar instead of the
+  reading width. Drag the edge of any column header to resize
+  that column (or focus the edge and use the arrow keys); the table then scrolls
+  sideways if it's wider than the window. **Reset widths**, or double-clicking
+  a column edge, lets the columns size themselves again. Both choices apply to
+  every entity and are kept in this browser.
 - **An attribute's page:** click an attribute's name (or **Open**, shown on
   hover) to open it in a side peek. It has the attribute's properties (data
-  type, attribute type, derivation type, source system attribute, authoritative
-  source, lookup table, default rule, derivation rule), then its business
+  type, attribute type, derivation type, authoritative source, lookup
+  table, default rule, derivation rule), then its business
   definition and notes as blocks. **↑**/**↓** step through the attributes;
   **Esc** or **⇥** closes the peek.
 - **Renaming an attribute:** in a proposed entity, click the attribute's title
@@ -439,8 +447,7 @@ Blank fields show what the model suggests, in grey italics. Set your own to repl
 | Field | Taken from |
 | --- | --- |
 | Business definition | The column comment |
-| Source system attribute | A derivation's source columns |
-| Authoritative source | The entity's authoritative source, or its schema |
+| Authoritative source | A derivation's source columns, or else the table's schema |
 | Attribute type | The ISO 11179 representation term the data type, keys and name suggest (see below) |
 | Derivation type | Derived - Filtered Subtype, Lookup or Direct Mapping |
 | Derivation rule | The derivation's rule |
