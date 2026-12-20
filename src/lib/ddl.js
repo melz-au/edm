@@ -10,7 +10,8 @@
 //
 // Foreign keys defined in the data model (see proposals.js) are declared the
 // same way: with their proposed table, and, for the whole model, on existing
-// tables too.
+// tables too. So are data types and primary keys changed in the model on
+// existing tables.
 
 import { END_LABELS } from './proposals.js';
 import { isIntegerType, scd2Columns } from './star.js';
@@ -66,7 +67,11 @@ export function generateDdl(model, { source, only = null, ifNotExists = true, he
     `-- Dialect: ${d.name}. Review before running: proposals are not checked against the live schema.`,
     '',
   ];
-  if (!wanted.length && !defined.length) return `${out.join('\n')}-- No proposed entities.\n`;
+  // Existing tables whose columns were changed in the model (whole model only).
+  const changed = only ? [] : (model?.tables ?? []).filter(
+    (t) => !t.proposed && !t.external && t.columns.some((c) => c.sourceType !== undefined || c.sourcePk !== undefined),
+  );
+  if (!wanted.length && !defined.length && !changed.length) return `${out.join('\n')}-- No proposed entities.\n`;
 
   const foreignKeys = [];
   for (const t of wanted) {
@@ -130,6 +135,12 @@ export function generateDdl(model, { source, only = null, ifNotExists = true, he
   for (const r of defined.filter((r) => wantedIds.has(r.from.table))) foreignKeys.push(definedKey(d, r, byId, only));
   if (foreignKeys.length) out.push('-- Relationships', ...foreignKeys, '');
 
+  if (changed.length) {
+    out.push('-- Changes to existing tables made in the data model');
+    for (const t of changed) out.push(...columnChanges(d, dialect, t));
+    out.push('');
+  }
+
   const onExisting = defined.filter((r) => !wantedIds.has(r.from.table));
   if (onExisting.length) {
     out.push('-- Foreign keys defined in the data model on existing tables', ...onExisting.map((r) => definedKey(d, r, byId, only)), '');
@@ -165,6 +176,39 @@ function foreignKey(d, table, column, target) {
     return `-- ${why}; declare one first, or keep this as a documented relationship:\n-- ${stmt}`;
   }
   return stmt;
+}
+
+/** ALTER TABLE statements for an existing table's changed data types and primary key. */
+function columnChanges(d, dialect, t) {
+  const name = qualified(d, t);
+  const lines = [];
+  for (const c of t.columns.filter((c) => c.sourceType !== undefined)) {
+    if (dialect === 'pg') {
+      lines.push(`ALTER TABLE ${name} ALTER COLUMN ${d.quote(c.name)} TYPE ${c.type} USING ${d.quote(c.name)}::${c.type}; -- was ${c.sourceType}`);
+    } else {
+      lines.push(`-- ${t.name}.${c.name}: ${c.sourceType} → ${c.type}. Delta changes a type in place only to widen it (with type widening on); otherwise rewrite the table:`);
+      lines.push(`ALTER TABLE ${name} ALTER COLUMN ${d.quote(c.name)} TYPE ${c.type};`);
+    }
+  }
+  if (t.columns.some((c) => c.sourcePk !== undefined)) {
+    const pk = t.columns.filter((c) => c.pk);
+    const hadPk = t.columns.some((c) => (c.sourcePk ?? c.pk));
+    if (hadPk) {
+      lines.push(
+        dialect === 'pg'
+          ? `-- Drop the current primary key first: ALTER TABLE ${name} DROP CONSTRAINT <its name>;`
+          : `ALTER TABLE ${name} DROP PRIMARY KEY IF EXISTS;`,
+      );
+    }
+    if (pk.length) {
+      // Unity Catalog needs primary key columns to be NOT NULL; Postgres makes them so.
+      if (dialect === 'spark') {
+        for (const c of pk.filter((c) => c.nullable)) lines.push(`ALTER TABLE ${name} ALTER COLUMN ${d.quote(c.name)} SET NOT NULL;`);
+      }
+      lines.push(`ALTER TABLE ${name} ADD CONSTRAINT ${d.quote(d.constraint(`pk_${t.name}`))} PRIMARY KEY (${pk.map((c) => d.quote(c.name)).join(', ')});`);
+    }
+  }
+  return lines;
 }
 
 /** A foreign key defined in the data model (a relationship with `defined`), which may span several columns. */

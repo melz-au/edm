@@ -530,7 +530,7 @@ function AttributePeek({ entityLabel, entityName, attribute, index, count, readO
           <Property
             icon={ICON.dataType}
             label="Data type"
-            hint={onTypeChange ? `A ${source === 'lakebase' ? 'Lakebase (Postgres)' : 'Databricks'} type; it goes into the entity’s DDL.` : 'Data types of tables already in the schema are changed in the source.'}
+            hint={onTypeChange ? (proposed ? `A ${source === 'lakebase' ? 'Lakebase (Postgres)' : 'Databricks'} type; it goes into the entity’s DDL.` : 'Changed in this data model (and its DDL); the source isn’t changed.') : 'Data types of tables from another schema are changed in their source.'}
           >
             <div className="gp-typeprop">
               <Editable
@@ -794,7 +794,7 @@ export default function GlossaryPage({
   const derivations = derivationsOf(table.id) ?? {};
   const saveAttr = (column, patch) => onAttributeChange(table.id, column, patch);
   // Data types are the model's own only for proposed entities; schema tables are changed in the source.
-  const saveType = !readOnly && table.proposed && onTypeChange ? (column, type) => onTypeChange(table.id, column, type) : null;
+  const saveType = !readOnly && !table.external && onTypeChange ? (column, type) => onTypeChange(table.id, column, type) : null;
   const saveName = !readOnly && table.proposed && onRenameColumn ? (column, name) => onRenameColumn(table.id, column, name) : null;
 
   return (

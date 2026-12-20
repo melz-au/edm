@@ -17,9 +17,10 @@ const colLabel = (c) => (c.label && c.label !== c.name ? `${c.name} (${c.label})
  *   childId   the table that holds the key; with `pair`, either of the two
  *   parentId  the table it references (fixed when given)
  *   pair      [aId, bId] for a line between two tables: the key goes in either
+ *   column    a column of the holding table to use for the (first) key column
  *   onSave({ from: { table, columns }, to: { table, columns } })
  */
-export default function ForeignKeyForm({ tables, childId, parentId = null, pair = null, onSave, onCancel }) {
+export default function ForeignKeyForm({ tables, childId, parentId = null, pair = null, column = null, onSave, onCancel }) {
   const byId = useMemo(() => new Map(tables.map((t) => [t.id, t])), [tables]);
   const [holder, setHolder] = useState(childId);
   const [target, setTarget] = useState(parentId ?? (pair ? pair.find((id) => id !== childId) ?? childId : ''));
@@ -37,7 +38,8 @@ export default function ForeignKeyForm({ tables, childId, parentId = null, pair 
   );
   const [chosen, setChosen] = useState({});
   const pairKey = `${holder}|${target}`;
-  const columnFor = (k) => chosen[pairKey]?.[k] ?? guess.find((g) => g.parent === k)?.child ?? '';
+  const columnFor = (k) =>
+    chosen[pairKey]?.[k] ?? (column && holder === childId && k === keyCols[0] ? column : guess.find((g) => g.parent === k)?.child) ?? '';
   const choose = (k, v) => setChosen((c) => ({ ...c, [pairKey]: { ...(c[pairKey] ?? {}), [k]: v } }));
 
   const pairs = keyCols.map((k) => ({ parent: k, child: columnFor(k) }));

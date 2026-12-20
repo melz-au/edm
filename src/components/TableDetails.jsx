@@ -2,13 +2,14 @@ const CARDINALITY_TEXT = {
   'N:1': 'many-to-one', '1:1': 'one-to-one', '1:N': 'one-to-many', 'M:N': 'many-to-many', unspecified: 'cardinality not specified', directed: 'directed (arrow)',
 };
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import DataQuality from './DataQuality.jsx';
 import StarSection from './StarSection.jsx';
 import MetaSection from './MetaSection.jsx';
 import SampleSection from './SampleSection.jsx';
 import DerivationSection from './DerivationSection.jsx';
 import ForeignKeyForm from './ForeignKeyForm.jsx';
+import TypePicker from './TypePicker.jsx';
 import { pkLabels } from '../lib/modelLevels.js';
 
 function ProfileSection({ table, profile, canProfile, onProfile, linked, mapped, onCreateCodeSet, onMapCodes }) {
@@ -170,9 +171,17 @@ export default function TableDetails({
   fkTables,
   onAddForeignKey,
   onRemoveForeignKey,
+  source,
+  onColumnEdit,
 }) {
-  const [addingFk, setAddingFk] = useState(null); // the table id the form was opened for
-  const showFkForm = onAddForeignKey && addingFk === table.id;
+  const [addingFk, setAddingFk] = useState(null); // { table, column } the form was opened for
+  const showFkForm = onAddForeignKey && addingFk?.table === table.id;
+  const fkFormRef = useRef(null);
+  useEffect(() => {
+    if (showFkForm) fkFormRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [showFkForm, addingFk?.column]);
+  const [typeAt, setTypeAt] = useState(null); // { table, column, style } while the type picker is open
+  const [editError, setEditError] = useState(null);
   // Filter for the column list; starts empty for each table.
   const [colQuery, setColQuery] = useState('');
   const [colQueryFor, setColQueryFor] = useState(table.id);
@@ -188,6 +197,25 @@ export default function TableDetails({
   const categorical = new Set(profile?.columns.filter((c) => c.categorical).map((c) => c.name));
   const piiNames = new Set(profile?.columns.filter((c) => c.pii).map((c) => c.name));
   const physical = level === 'physical';
+  const editable = physical && onColumnEdit;
+  const edit = (column, patch) => {
+    try {
+      setEditError(null);
+      onColumnEdit(column, patch);
+    } catch (err) {
+      setEditError(err.message);
+    }
+  };
+  const openType = (e, column) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const width = 360;
+    const left = Math.max(8, Math.min(r.right - width, window.innerWidth - width - 8));
+    const below = window.innerHeight - r.bottom > 420;
+    const box = { position: 'fixed', left, width, minWidth: 0 };
+    setTypeAt({ table: table.id, column, style: below ? { ...box, top: r.bottom + 2 } : { ...box, bottom: window.innerHeight - r.top + 2, top: 'auto' } });
+  };
+  // Foreign keys defined in the model, by the columns that hold them.
+  const definedKeys = (column) => relationships.filter((r) => r.defined && r.from.table === table.id && r.from.columns.includes(column));
   const outgoing = relationships.filter((r) => r.from.table === table.id);
   const incoming = relationships.filter((r) => r.to.table === table.id && r.from.table !== table.id);
   const label = (id) => tablesById.get(id)?.label ?? tablesById.get(id)?.name ?? id;
@@ -313,18 +341,84 @@ export default function TableDetails({
           {columns.map((c) => (
             <tr key={c.name} title={[c.comment, !physical && c.name].filter(Boolean).join('\n') || undefined}>
               <td className="keys">
-                {c.pk && <span className="key pk">{pkLabel.get(c.name)}</span>}
-                {c.fk && <span className="key fk">FK</span>}
+                {editable ? (
+                  <button
+                    type="button"
+                    className={`key key-btn ${c.pk ? 'pk' : 'off'}${c.sourcePk !== undefined ? ' edited' : ''}`}
+                    aria-pressed={Boolean(c.pk)}
+                    aria-label={`${c.name}: primary key`}
+                    title={`${c.pk ? 'Part of the primary key: click to take it out' : 'Click to make it part of the primary key'}${c.sourcePk !== undefined ? `. Changed in this data model (the source says ${c.sourcePk ? 'it is' : 'it isn’t'})` : ''}`}
+                    onClick={() => edit(c.name, { pk: !c.pk })}
+                  >
+                    {c.pk ? pkLabel.get(c.name) : 'PK'}
+                  </button>
+                ) : (
+                  c.pk && <span className="key pk">{pkLabel.get(c.name)}</span>
+                )}
+                {editable && onAddForeignKey ? (
+                  definedKeys(c.name).length ? (
+                    <button
+                      type="button"
+                      className="key key-btn fk edited"
+                      aria-label={`${c.name}: remove foreign key`}
+                      title={`Foreign key defined in this data model (→ ${definedKeys(c.name).map((r) => label(r.to.table)).join(', ')}): click to remove it`}
+                      onClick={() => definedKeys(c.name).forEach((r) => onRemoveForeignKey(r.id))}
+                    >
+                      FK
+                    </button>
+                  ) : c.fk ? (
+                    <span className="key fk" title="Foreign key declared in the source">FK</span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="key key-btn off"
+                      aria-label={`${c.name}: make a foreign key`}
+                      title="Make it a foreign key: choose the table it references"
+                      onClick={() => setAddingFk({ table: table.id, column: c.name })}
+                    >
+                      FK
+                    </button>
+                  )
+                ) : (
+                  c.fk && <span className="key fk">FK</span>
+                )}
                 {derivations?.[c.name] && <span className="key derived" title={`Derived: ${derivations[c.name].rule}`}>ƒx</span>}
                 {piiNames.has(c.name) && <span className="key pii">PII</span>}
                 {categorical.has(c.name) && !piiNames.has(c.name) && <span className="key cat">CAT</span>}
               </td>
               <td className={`${c.nullable ? '' : 'required'}${derivations?.[c.name] ? ' derived' : ''}`}>{c.label ?? c.name}</td>
-              <td className="type">{c.displayType ?? c.type}</td>
+              <td className={`type${c.sourceType !== undefined ? ' edited' : ''}`}>
+                {editable ? (
+                  <button
+                    type="button"
+                    className="type-btn"
+                    aria-label={`${c.name}: data type ${c.type}`}
+                    title={c.sourceType !== undefined ? `Changed in this data model; the source says ${c.sourceType}. Click to change.` : 'Click to change the data type'}
+                    onClick={(e) => openType(e, c.name)}
+                  >
+                    {c.type}
+                  </button>
+                ) : (
+                  c.displayType ?? c.type
+                )}
+              </td>
             </tr>
           ))}
         </tbody>
       </table>
+      {editError && <div className="edit-error small">{editError}</div>}
+      {editable && !table.proposed && (
+        <p className="muted small">Click a type or key to change it. Changes are kept in this data model; the source isn't changed.</p>
+      )}
+      {typeAt?.table === table.id && (
+        <TypePicker
+          source={source}
+          value={table.columns.find((c) => c.name === typeAt.column)?.type}
+          onPick={(type) => edit(typeAt.column, { type })}
+          onClose={() => setTypeAt(null)}
+          style={typeAt.style}
+        />
+      )}
 
       {derivations && (
         <DerivationSection
@@ -409,18 +503,22 @@ export default function TableDetails({
           <h4>{physical ? 'References' : 'Relates to'}</h4>
           {outgoing.length > 0 && <RelList rels={outgoing} otherEnd="to" cols="to" />}
           {showFkForm ? (
+            <div ref={fkFormRef}>
             <ForeignKeyForm
+              key={addingFk.column ?? ''}
               tables={fkTables}
               childId={table.id}
+              column={addingFk.column}
               onSave={(key) => {
                 onAddForeignKey(key);
                 setAddingFk(null);
               }}
               onCancel={() => setAddingFk(null)}
             />
+            </div>
           ) : (
             onAddForeignKey && (
-              <button className="btn small" onClick={() => setAddingFk(table.id)} title="Say which columns of this table point at another table's key">
+              <button className="btn small" onClick={() => setAddingFk({ table: table.id, column: null })} title="Say which columns of this table point at another table's key">
                 + Add foreign key
               </button>
             )
