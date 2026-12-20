@@ -3,6 +3,12 @@ import { statusLabel, statusOf } from './entityStatus.js';
 import assert from 'node:assert/strict';
 import {
   emptyProposal,
+  addForeignKey,
+  drawnToForeignKey,
+  removeForeignKey,
+  suggestForeignKey,
+  renameEntity,
+  renameColumn,
   applyProposals,
   addGroup,
   deleteGroup,
@@ -569,4 +575,91 @@ test('entity status: stored in meta, draft is the default, unknown values droppe
   p = validateProposal({ tables: [request], meta: { 'maximo.asset': { status: 'shipped', notes: 'x' } } });
   assert.equal(p.meta['maximo.asset'].status, null);
   assert.equal(statusOf(p.meta['maximo.asset']), 'draft');
+});
+
+test('foreign keys defined in the model: validated, applied with keys, replacing inferred ones, and kept in step', () => {
+  const model = {
+    tables: [
+      { id: 's.customers', name: 'customers', columns: [{ name: 'id', type: 'bigint', pk: true, nullable: false }] },
+      {
+        id: 's.orders', name: 'orders', columns: [
+          { name: 'id', type: 'bigint', pk: true, nullable: false },
+          { name: 'customer_id', type: 'bigint', nullable: false },
+          { name: 'ship_to', type: 'bigint', nullable: true },
+        ],
+      },
+    ],
+    relationships: [{ id: 'inf', name: 'x', from: { table: 's.orders', columns: ['customer_id'] }, to: { table: 's.customers', columns: ['id'] }, inferred: true }],
+  };
+  assert.throws(() => validateProposal({ foreignKeys: [{ id: 'k', from: { table: 's.orders', columns: ['a', 'b'] }, to: { table: 's.customers', columns: ['id'] } }] }), /as many columns/);
+  assert.throws(() => validateProposal({ foreignKeys: [{ id: 'k', from: { table: 's.orders', columns: [] }, to: { table: 's.customers', columns: [] } }] }), /between 1 and 16/);
+  assert.throws(() => validateProposal({
+    relationships: [{ id: 'k', from: { table: 'a' }, to: { table: 'b' }, fromEnd: 'one', toEnd: 'one' }],
+    foreignKeys: [{ id: 'k', from: { table: 'a', columns: ['x'] }, to: { table: 'b', columns: ['y'] } }],
+  }), /repeated id/);
+
+  let p = validateProposal({});
+  p = addForeignKey(p, { id: 'fk:1', from: { table: 's.orders', columns: ['customer_id'] }, to: { table: 's.customers', columns: ['id'] } });
+  p = addForeignKey(p, { id: 'fk:2', from: { table: 's.orders', columns: ['ship_to'] }, to: { table: 's.customers', columns: ['id'] } });
+  p = addForeignKey(p, { id: 'fk:3', from: { table: 's.orders', columns: ['gone'] }, to: { table: 's.customers', columns: ['id'] } });
+  p = validateProposal(p);
+  const { model: m, broken } = applyProposals(model, { source: 'uc', scope: 's', proposal: p });
+  assert.deepEqual(broken, ['orders (gone) → customers (id)']);
+  assert.equal(m.relationships.some((r) => r.id === 'inf'), false, 'the defined key replaces the inferred one');
+  assert.deepEqual(m.relationships.filter((r) => r.defined).map((r) => r.id), ['fk:1', 'fk:2']);
+  const orders = m.tables.find((t) => t.id === 's.orders');
+  assert.deepEqual(orders.columns.filter((c) => c.fk).map((c) => c.name), ['customer_id', 'ship_to']);
+  const view = deriveView(m, 'logical');
+  assert.equal(view.relationships.find((r) => r.id === 'fk:1').parentEnd, 'one', 'NOT NULL → exactly one');
+  assert.equal(view.relationships.find((r) => r.id === 'fk:2').parentEnd, 'zero-one', 'nullable → optional');
+
+  // A key the source already declares is left to the source.
+  const declared = { ...model, relationships: [{ ...model.relationships[0], id: 'src', inferred: false }] };
+  const again = applyProposals(declared, { source: 'uc', scope: 's', proposal: p }).model;
+  assert.deepEqual(again.relationships.filter((r) => r.from.columns[0] === 'customer_id').map((r) => r.id), ['src']);
+
+  // Removing it takes its cardinality and connection points too.
+  p = setAnchor(setCardinality(p, { id: 'fk:2' }, { fromEnd: 'one', toEnd: 'one' }), 'fk:2', { source: 'h' });
+  p = removeForeignKey(p, 'fk:2');
+  assert.deepEqual([p.foreignKeys.map((k) => k.id), p.cardinality['fk:2'], p.anchors['fk:2']], [['fk:1', 'fk:3'], undefined, undefined]);
+});
+
+test('a drawn line becomes a foreign key, keeping its connection points and line text', () => {
+  let p = validateProposal({
+    relationships: [{ id: 'drawn:x', from: { table: 's.customers' }, to: { table: 's.orders' }, fromEnd: 'one', toEnd: 'many', phrase: 'places' }],
+    anchors: { 'drawn:x': { source: 'top' } },
+  });
+  // Drawn from the referenced table: the key goes the other way, and the ends swap with it.
+  p = drawnToForeignKey(p, 'drawn:x', { id: 'fk:9', from: { table: 's.orders', columns: ['customer_id'] }, to: { table: 's.customers', columns: ['id'] } });
+  assert.deepEqual(p.relationships, []);
+  assert.deepEqual(p.anchors, { 'fk:9': { source: 'top' } });
+  assert.deepEqual(p.cardinality['fk:9'], { fromEnd: 'many', toEnd: 'one', phrase: 'places' });
+  assert.equal(validateProposal(p).foreignKeys.length, 1);
+});
+
+test('defined foreign keys follow entity and column renames, removals and retargeting', () => {
+  const scope = 's';
+  let p = validateProposal({
+    tables: [{ name: 'lead', columns: [{ name: 'id', type: 'bigint', pk: true }, { name: 'cust', type: 'bigint' }] }],
+    foreignKeys: [
+      { id: 'fk:1', from: { table: 's.lead', columns: ['cust'] }, to: { table: 's.customers', columns: ['id'] } },
+      { id: 'fk:2', from: { table: 's.orders', columns: ['lead_id'] }, to: { table: 's.lead', columns: ['id'] } },
+    ],
+  });
+  p = renameEntity(p, scope, 's.lead', 'prospect');
+  assert.deepEqual(p.foreignKeys.map((k) => [k.from.table, k.to.table]), [['s.prospect', 's.customers'], ['s.orders', 's.prospect']]);
+  p = renameColumn(p, scope, 's.prospect', 'cust', 'customer_id');
+  assert.deepEqual(p.foreignKeys[0].from.columns, ['customer_id']);
+  assert.deepEqual(retargetContent(p, 's', 't').foreignKeys.map((k) => k.from.table), ['t.prospect', 't.orders']);
+  assert.deepEqual(removeEntity(p, scope, 'prospect').foreignKeys, []);
+});
+
+test('suggestForeignKey pairs the parent key with likely columns', () => {
+  const customers = { id: 'customers', name: 'customers', columns: [{ name: 'id', pk: true }] };
+  const orders = { id: 'orders', name: 'orders', columns: [{ name: 'id', pk: true }, { name: 'customer_id' }] };
+  assert.deepEqual(suggestForeignKey(orders, customers), [{ parent: 'id', child: 'customer_id' }]);
+  const region = { id: 'r', name: 'regions', columns: [{ name: 'country', pk: true }, { name: 'code', pk: true }] };
+  const store = { id: 'st', name: 'stores', columns: [{ name: 'country' }, { name: 'region_code' }] };
+  assert.deepEqual(suggestForeignKey(store, region), [{ parent: 'country', child: 'country' }, { parent: 'code', child: 'region_code' }]);
+  assert.deepEqual(suggestForeignKey(store, customers), [{ parent: 'id', child: null }]);
 });

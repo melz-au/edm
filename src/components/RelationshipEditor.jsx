@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useEscape } from '../lib/escape.js';
 import { END_LABELS, ENDS } from '../lib/proposals.js';
+import ForeignKeyForm from './ForeignKeyForm.jsx';
 
 // How each end reads in the editor; 'none' draws no marker.
 const OPTION_LABELS = { ...END_LABELS, none: 'unspecified (no marker)', arrow: 'an arrow (direction only)' };
@@ -10,11 +11,16 @@ const OPTION_LABELS = { ...END_LABELS, none: 'unspecified (no marker)', arrow: '
  * how many rows of each table go with one row of the other (or unspecified,
  * with no marker), plus optional text shown on the line in place of the
  * default label. Changes apply straight away to the unsaved data model.
- * Drawn relationships can be deleted; others can go back to what the keys
- * imply.
+ * Drawn relationships can be deleted or made into a foreign key; others can
+ * go back to what the keys imply, and a foreign key defined in the model can
+ * be removed.
  */
-export default function RelationshipEditor({ rel, fromLabel, toLabel, position, onChange, onClear, onResetAnchors, onClose }) {
+export default function RelationshipEditor({
+  rel, fromLabel, toLabel, position, onChange, onClear, onResetAnchors, onClose, fkTables, onMakeForeignKey, onRemoveForeignKey,
+}) {
   const [phrase, setPhrase] = useState(rel.phrase ?? '');
+  const [makingKey, setMakingKey] = useState(false);
+  useEffect(() => setMakingKey(false), [rel.id]);
   useEffect(() => setPhrase(rel.phrase ?? ''), [rel.id, rel.phrase]);
   // The line text is what people most often change, so it has the focus when the editor opens.
   const textRef = useRef(null);
@@ -40,7 +46,7 @@ export default function RelationshipEditor({ rel, fromLabel, toLabel, position, 
     <div className="rel-editor" style={{ left: position.x, top: position.y }} onContextMenu={(e) => e.preventDefault()}>
       <div className="rel-editor__head">
         <strong>{fromLabel}</strong> → <strong>{toLabel}</strong>
-        {rel.drawn ? <span className="tag proposed">drawn</span> : rel.override && <span className="tag proposed">edited</span>}
+        {rel.drawn ? <span className="tag proposed">drawn</span> : rel.defined ? <span className="tag proposed">foreign key</span> : rel.override && <span className="tag proposed">edited</span>}
         <button className="icon-btn" onClick={onClose} aria-label="Close">×</button>
       </div>
       {rel.via ? (
@@ -48,8 +54,21 @@ export default function RelationshipEditor({ rel, fromLabel, toLabel, position, 
           This many-to-many comes from the junction table {rel.via.label}. Edit its two relationships in the logical or
           physical view.
         </p>
+      ) : makingKey ? (
+        <ForeignKeyForm
+          tables={fkTables}
+          childId={rel.from.table}
+          pair={[rel.from.table, rel.to.table]}
+          onSave={onMakeForeignKey}
+          onCancel={() => setMakingKey(false)}
+        />
       ) : (
         <>
+          {rel.defined && (
+            <p className="muted small">
+              Foreign key <code>{rel.from.columns.join(', ')}</code> → <code>{rel.to.columns.join(', ')}</code>, defined in this data model.
+            </p>
+          )}
           <div className="rel-editor__line">
             Each <strong>{fromLabel}</strong> has {select(current.toEnd, (toEnd) => set({ toEnd }), `${toLabel} per ${fromLabel}`)}{' '}
             <strong>{toLabel}</strong>
@@ -95,10 +114,18 @@ export default function RelationshipEditor({ rel, fromLabel, toLabel, position, 
             >
               Reverse ⇄
             </button>
+            {onMakeForeignKey && (
+              <button className="btn small" title="Say which columns hold the key, so the line becomes a foreign key" onClick={() => setMakingKey(true)}>
+                Make foreign key…
+              </button>
+            )}
             {rel.drawn ? (
               <button className="btn small danger" onClick={onClear}>Delete relationship</button>
             ) : (
               rel.override && <button className="btn small" onClick={onClear}>Reset to keys</button>
+            )}
+            {onRemoveForeignKey && (
+              <button className="btn small danger" onClick={onRemoveForeignKey}>Remove foreign key</button>
             )}
             {onResetAnchors && (
               <button className="btn small" title="Let both ends choose the sides that face each other again" onClick={onResetAnchors}>
@@ -108,7 +135,7 @@ export default function RelationshipEditor({ rel, fromLabel, toLabel, position, 
             <span className="grow" />
             <button className="btn small primary" onClick={onClose}>Done</button>
           </div>
-          {!rel.drawn && !rel.override && (
+          {!rel.drawn && !rel.override && !rel.defined && (
             <p className="muted small">Now derived from the keys. Changing it only affects this data model.</p>
           )}
         </>
