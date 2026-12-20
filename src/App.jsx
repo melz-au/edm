@@ -1878,14 +1878,6 @@ export default function App() {
                 ⚙ Settings
               </button>
             </div>
-            <button className="sidebar__where small" onClick={() => setShowSettings(true)} title="Change the source or schema in Settings">
-              <span className="muted">{source === 'blank' ? 'Blank canvas' : sourceLabel(pickSource)}</span>{' '}
-              {source === 'blank'
-                ? <span className="muted">(no schema)</span>
-                : pickSource === 'demo'
-                  ? null
-                  : <strong>{pickSource === 'uc' ? (pickCatalog && pickSchema ? `${pickCatalog}.${pickSchema}` : 'choose a schema…') : pickSchema || 'choose a schema…'}</strong>}
-            </button>
             {pendingModel && <div className="muted small">Opening {pendingModel.name}…</div>}
           </section>
 

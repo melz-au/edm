@@ -1192,12 +1192,6 @@ input.invalid { border-color: #f04438 !important; background: #fffbfa; }
 
 /* Sidebar top: Actions menu, Settings, and where the diagram comes from */
 .sidebar__toolbar { display: flex; gap: 8px; align-items: center; }
-.sidebar__where {
-  display: block; width: 100%; margin-top: 8px; padding: 4px 6px; text-align: left;
-  background: var(--bg); border: 1px solid var(--border); border-radius: 6px; color: var(--text);
-  cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; font-size: 12px;
-}
-.sidebar__where:hover { border-color: var(--edge); }
 
 .actions-menu { position: relative; }
 .actions-menu__list {

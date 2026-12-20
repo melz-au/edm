@@ -87,13 +87,12 @@ configuration.
 
 ## Sidebar: Actions and Settings
 
-The top of the sidebar has two buttons and a line showing where the diagram
-comes from:
+The top of the sidebar has two buttons:
 
 - **⚙ Settings** chooses the **Source** (Unity Catalog, Lakebase or Demo), the
   **Catalog** and **Schema**, the **Connector lines** (right-angled, curved or
   straight) and what the **Scroll wheel** does. Choices apply
-  as you make them. Clicking the source line under the buttons opens it too.
+  as you make them.
 - **Actions ▾** holds everything you do with a data model:
   - **Data model:** + New blank model, Open a data model…, Save as…,
     Rename…, History…, Close model
