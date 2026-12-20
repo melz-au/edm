@@ -682,7 +682,7 @@ function withColumnEdits(model, edits = {}) {
         const x = e[c.name];
         if (!x) return c;
         const out = { ...c };
-        if (x.type && x.type !== c.type) Object.assign(out, { type: x.type, displayType: undefined, sourceType: c.type });
+        if (x.type && x.type.toLowerCase() !== String(c.type).toLowerCase()) Object.assign(out, { type: x.type, displayType: undefined, sourceType: c.type });
         if (typeof x.pk === 'boolean' && x.pk !== Boolean(c.pk)) Object.assign(out, { pk: x.pk, sourcePk: Boolean(c.pk) });
         return out;
       }),
@@ -724,7 +724,8 @@ export function setColumnEdit(proposal, { scope, source, table, column, patch })
   const forTable = { ...(edits[table.id] ?? {}) };
   const edit = { ...(forTable[column] ?? {}) };
   if (type !== undefined) {
-    if (type === (col.sourceType ?? col.type)) delete edit.type;
+    // The same type in another case is no change (bigint, BIGINT).
+    if (type.toLowerCase() === (col.sourceType ?? col.type).toLowerCase()) delete edit.type;
     else edit.type = type;
   }
   if (typeof patch.pk === 'boolean') {

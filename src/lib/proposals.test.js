@@ -686,6 +686,8 @@ test('data types and primary keys changed in the model: existing tables keep the
   // Setting a type back to what the source says clears the edit.
   p = setColumnEdit(p, { scope: 's', source: 'uc', table: shown(p, 's.customers'), column: 'id', patch: { type: 'INT' } });
   assert.deepEqual(Object.keys(p.columnEdits), ['s.orders']);
+  p = setColumnEdit(p, { scope: 's', source: 'uc', table: shown(p, 's.customers'), column: 'email', patch: { type: 'string' } });
+  assert.deepEqual(Object.keys(p.columnEdits), ['s.orders'], 'the same type in another case is no change');
   assert.throws(() => setColumnEdit(p, { scope: 's', source: 'uc', table: shown(p, 's.orders'), column: 'id', patch: { type: 'nonsense type' } }));
   assert.throws(() => validateProposal({ columnEdits: { 's.x': { a: { type: 'drop table x;' } } } }), /valid data type/);
   assert.deepEqual(retargetContent(p, 's', 't').columnEdits, { 't.orders': { id: { pk: true } } });

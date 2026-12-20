@@ -1833,6 +1833,21 @@ export default function App() {
           onNavigate={setGlossaryAt}
           onEntityChange={(id, patch) => setEntityMeta(id, patch)}
           onAttributeChange={(id, column, patch) => editProposal(setAttributeGlossary(proposal, scope, id, column, patch))}
+          onFillCells={(id, key, cells) => {
+            // A drag to fill: every cell in one change, so it saves (and undoes) as one.
+            try {
+              let next = proposal;
+              const table = merged.model?.tables.find((t) => t.id === id);
+              for (const { column, value } of cells) {
+                next = key === 'type'
+                  ? setColumnEdit(next, { scope, source, table, column, patch: { type: value } })
+                  : setAttributeGlossary(next, scope, id, column, { [key]: value });
+              }
+              editProposal(next);
+            } catch (err) {
+              setNotice(`Could not fill: ${err.message}`);
+            }
+          }}
           physical={physical}
           onRename={(id, name) => {
             // Throws when the name can't be used; the page shows why.

@@ -466,6 +466,13 @@ that entity.)
     label. Tables from the schema keep their table name, since that comes from
     the source.
   - The **Table name** and **Business name** properties can also be edited.
+- **Drag to fill:** hover a cell in the attributes table and a blue dot shows
+  in its corner. Drag it up or down to copy the cell's value into the cells you
+  pass over, as in Coda or a spreadsheet; they're outlined as you go, and the
+  page scrolls when you reach its edge. **Esc** while dragging cancels. A
+  notice says how many cells were filled, with **Undo** (set values come back,
+  and inferred ones show again). It works in every editable column, data type
+  included (see below), but not on read-only entities.
 - **Data types:** data types can be changed from the attributes table or the
   attribute's peek. A proposed entity's change in the entity; a table from
   the schema's are kept in the data model (see *Edit data types and keys*
