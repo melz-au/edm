@@ -398,7 +398,10 @@ or **Open glossary** in an entity's right-click menu, opens the same screen at
 that entity.)
 
 - **Sidebar:** every entity on the diagram, searchable, with a bar showing how
-  many of its attributes have a business definition. **Overview** lists all the
+  many of its attributes have a business definition. A coloured dot before the
+  name shows the entity's status: grey *In Draft*, amber *In Review*, green
+  *Approved* or red *To be Removed*. Hover the dot for the status and what it
+  means. Tables from other schemas have no dot. **Overview** lists all the
   entities with their definitions and coverage.
 - **An entity's page:** its title, then properties (attribute count,
   coverage), then its **Business definition** and **Notes**
