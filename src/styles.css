@@ -1297,3 +1297,4 @@ input.invalid { border-color: #f04438 !important; background: #fffbfa; }
 .col-resize:focus-visible { outline: none; }
 body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-select: none; }
 .context-menu__rule { border: 0; border-top: 1px solid var(--border); margin: 4px 0; }
+.gp-fullwidth { display: inline-flex; align-items: center; gap: 8px; }

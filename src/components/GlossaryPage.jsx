@@ -700,7 +700,7 @@ export default function GlossaryPage({
       <div className="gp">
         {sidebar}
         <main className="gp-main">
-          <div className="gp-page">
+          <div className={`gp-page${fullWidth ? ' gp-page--full' : ''}`}>
             <h1 className="gp-title">Glossary</h1>
             <p className="muted">There are no entities on the diagram yet. Choose a schema, open a data model or propose entities, and their glossary shows here.</p>
           </div>
@@ -717,6 +717,13 @@ export default function GlossaryPage({
       <div className="gp">
         {sidebar}
         <main className="gp-main" ref={mainRef}>
+          <div className="gp-topbar">
+            <span className="gp-crumbs">
+              <span className="gp-crumb gp-crumb--here">Glossary</span>
+            </span>
+            <span className="grow" />
+            <FullWidthToggle on={fullWidth} onChange={setFullWidth} />
+          </div>
           <div className={`gp-page gp-page--wide${fullWidth ? ' gp-page--full' : ''}`}>
             <div className="gp-page__icon" aria-hidden="true">📖</div>
             <h1 className="gp-title">Glossary</h1>
@@ -724,13 +731,12 @@ export default function GlossaryPage({
               What every entity and attribute means, where it comes from and how it is filled. {tables.length} entities, {attrs} attributes,{' '}
               {defined} with a business definition. Click an entity to open its page.
             </p>
-            <div className="gp-db__tools">
-              <span className="grow" />
-              {overviewSizing.sized && (
+            {overviewSizing.sized && (
+              <div className="gp-db__tools">
+                <span className="grow" />
                 <button type="button" className="gp-ghost small" onClick={overviewSizing.reset}>Reset column widths</button>
-              )}
-              <FullWidthToggle on={fullWidth} onChange={setFullWidth} />
-            </div>
+              </div>
+            )}
             <div className="gp-db">
               <table
                 className={`gp-table gp-table--sizable${overviewSizing.sized ? ' gp-table--sized' : ''}`}
@@ -808,8 +814,9 @@ export default function GlossaryPage({
           {readOnly && <span className="gp-badge" title={readOnlyWhy}>🔒 Read-only</span>}
           <button type="button" className="gp-ghost" onClick={() => onShowOnDiagram(table.id)}>Show on diagram</button>
           <button type="button" className="gp-ghost" onClick={() => download(`${table.name}_glossary.csv`, glossaryCsv(label, entry))}>Export CSV</button>
+          <FullWidthToggle on={fullWidth} onChange={setFullWidth} />
         </div>
-        <div className="gp-page gp-page--wide gp-head">
+        <div className={`gp-page gp-page--wide gp-head${fullWidth ? ' gp-page--full' : ''}`}>
           <div className="gp-page__icon" aria-hidden="true">{table.proposed ? '✦' : '▦'}</div>
           {(() => {
             // The title renames what it shows: the table (a proposed entity's) in the physical
@@ -894,7 +901,6 @@ export default function GlossaryPage({
                 Reset widths
               </button>
             )}
-            <FullWidthToggle on={fullWidth} onChange={setFullWidth} />
             <button
               type="button"
               className={`gp-chip${missingOnly ? ' active' : ''}`}

@@ -133,17 +133,19 @@ export function ResizeHandle({ sizing, col, label }) {
   );
 }
 
-/** The Full width toggle chip. */
+/** The page's Full width switch, for a top bar. */
 export function FullWidthToggle({ on, onChange }) {
   return (
     <button
       type="button"
-      className={`gp-chip${on ? ' active' : ''}`}
-      aria-pressed={on}
+      className="gp-ghost gp-fullwidth"
+      role="switch"
+      aria-checked={on}
       onClick={() => onChange(!on)}
-      title={on ? 'Back to the page width' : 'Use the whole width of the window'}
+      title={on ? 'Back to the reading width' : 'Let the page use all the width next to the sidebar'}
     >
-      ⇔ Full width
+      Full width
+      <span className={`gp-switch${on ? ' gp-switch--on' : ''}`} aria-hidden="true" />
     </button>
   );
 }

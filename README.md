@@ -386,9 +386,10 @@ that entity.)
   table can show. Switch each on or off, or use **Show all** / **Hide all**. The
   attribute itself is always shown, and Derivation rule and Notes start hidden.
   The choice applies to every entity's table and is kept in this browser.
-- **Full width and column widths:** **⇔ Full width** (above the attributes
-  table, and above the overview table) stretches the table across the whole
-  window instead of the page width. Drag the edge of any column header to resize
+- **Full width and column widths:** the **Full width** switch in the top-right
+  corner lets the glossary page (overview and entity pages: title, properties,
+  definition and tables) use all the width next to the sidebar instead of the
+  reading width. Drag the edge of any column header to resize
   that column (or focus the edge and use the arrow keys); the table then scrolls
   sideways if it's wider than the window. **Reset widths**, or double-clicking
   a column edge, lets the columns size themselves again. Both choices apply to
