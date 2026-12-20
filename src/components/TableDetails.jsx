@@ -9,6 +9,7 @@ import MetaSection from './MetaSection.jsx';
 import SampleSection from './SampleSection.jsx';
 import DerivationSection from './DerivationSection.jsx';
 import ForeignKeyForm from './ForeignKeyForm.jsx';
+import CodeSetSection from './CodeSetSection.jsx';
 import TypePicker from './TypePicker.jsx';
 import { pkLabels } from '../lib/modelLevels.js';
 
@@ -173,6 +174,9 @@ export default function TableDetails({
   onRemoveForeignKey,
   source,
   onColumnEdit,
+  codeSets,
+  onLinkCodeSet,
+  onOpenCodeSet,
 }) {
   const [addingFk, setAddingFk] = useState(null); // { table, column } the form was opened for
   const showFkForm = onAddForeignKey && addingFk?.table === table.id;
@@ -382,6 +386,7 @@ export default function TableDetails({
                 ) : (
                   c.fk && <span className="key fk">FK</span>
                 )}
+                {c.codeSet && <span className="key cs" title={`Values from the code set ${c.codeSet.name}`}>CS</span>}
                 {derivations?.[c.name] && <span className="key derived" title={`Derived: ${derivations[c.name].rule}`}>ƒx</span>}
                 {piiNames.has(c.name) && <span className="key pii">PII</span>}
                 {categorical.has(c.name) && !piiNames.has(c.name) && <span className="key cat">CAT</span>}
@@ -430,6 +435,17 @@ export default function TableDetails({
           onSelect={onSelect}
           onChange={onDerivationChange}
           onFocus={onFocusLineage}
+        />
+      )}
+
+      {onLinkCodeSet && (
+        <CodeSetSection
+          key={table.id}
+          table={table}
+          sets={codeSets}
+          sourceLinks={linked}
+          onLink={onLinkCodeSet}
+          onOpen={onOpenCodeSet}
         />
       )}
 

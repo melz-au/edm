@@ -192,9 +192,10 @@ export function glossaryEntry({ table, glossary, meta, derivations = {}, relatio
       sourceAttribute: d?.sources?.length ? { value: d.sources.map((s) => `${labelOf(s.table)}.${s.column}`).join(', '), from: 'model' }
         : schemaSource ? { value: schemaSource, from: 'inferred' } : null,
       attributeType: { value: inferAttributeType(c), from: 'inferred' },
-      derivationType: { value: d ? 'Derived - Filtered Subtype' : lookup ? 'Lookup' : 'Direct Mapping', from: 'inferred' },
+      derivationType: { value: d ? 'Derived - Filtered Subtype' : lookup || c.codeSet ? 'Lookup' : 'Direct Mapping', from: 'inferred' },
       derivationRule: d?.rule ? { value: d.rule, from: 'model' } : null,
-      lookupTable: lookup ? { value: labelOf(lookup), from: 'inferred' } : null,
+      // A foreign key's table, else the reference data code set the attribute is linked to.
+      lookupTable: lookup ? { value: labelOf(lookup), from: 'inferred' } : c.codeSet ? { value: `${c.codeSet.name} (code set)`, from: 'model' } : null,
       defaultRule: null,
       notes: null,
     };

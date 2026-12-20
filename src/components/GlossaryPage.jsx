@@ -1022,6 +1022,7 @@ export default function GlossaryPage({
                           </button>
                           {c.pk && <span className="key pk">PK</span>}
                           {c.fk && <span className="key fk">FK</span>}
+                          {c.codeSet && <span className="key cs" title={`Values from the code set ${c.codeSet.name}`}>CS</span>}
                           <button type="button" className="gp-open" onClick={() => onNavigate({ id: table.id, column: c.name })} aria-label={`Open ${c.label ?? c.name}`}>
                             ⤢ Open
                           </button>

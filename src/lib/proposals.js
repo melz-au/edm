@@ -18,6 +18,9 @@
 //     columnEdits: { [tableId]: { [column]: { type?, pk? } } }
 //              data types and primary key membership changed in the model for
 //              columns of existing tables (a proposed entity's are in `tables`)
+//     codeSets: { [tableId]: { [column]: { id, name } } }   the reference data
+//              code set an attribute's values come from: `id` is the code set's
+//              id in the reference data, or null for one not created yet
 //     cardinality: { [relationshipId]: { fromEnd, toEnd, phrase } },
 //     star: { [tableId]: { role, scd, surrogate, business, grain, identity } },
 //     excluded: [tableId],   source tables of this schema left out of the model
@@ -249,6 +252,7 @@ export function validateProposal(content) {
       if (Object.keys(out).length) (columnEdits[id] ??= {})[column] = out;
     }
   }
+  const codeSets = cleanCodeSets(content.codeSets);
   const cardinality = {};
   for (const [id, e] of Object.entries(content.cardinality ?? {}).slice(0, LIMITS.perTable)) {
     if (id.length <= 300) cardinality[id] = ends(e, `Relationship ${id}`);
@@ -328,7 +332,7 @@ export function validateProposal(content) {
     }
   }
   const glossary = cleanGlossary(content.glossary);
-  return { tables: out, positions, levelPositions, relationships, foreignKeys, columnEdits, cardinality, star, excluded, included, meta, anchors, groups, packages, derivations, glossary };
+  return { tables: out, positions, levelPositions, relationships, foreignKeys, columnEdits, codeSets, cardinality, star, excluded, included, meta, anchors, groups, packages, derivations, glossary };
 }
 
 /** Model levels that can have a layout of their own (physical's is `positions`). */
@@ -541,7 +545,8 @@ export function addIncludedTables(model, included = [], others = new Map()) {
  */
 export function applyProposals(model, { source, scope, proposal }) {
   const empty = !proposal?.tables?.length && !proposal?.relationships?.length && !Object.keys(proposal?.cardinality ?? {}).length
-    && !proposal?.excluded?.length && !proposal?.foreignKeys?.length && !Object.keys(proposal?.columnEdits ?? {}).length;
+    && !proposal?.excluded?.length && !proposal?.foreignKeys?.length && !Object.keys(proposal?.columnEdits ?? {}).length
+    && !Object.keys(proposal?.codeSets ?? {}).length;
   if (!model || !scope || empty) return { model, built: [], broken: [], removed: [] };
   const { model: kept, removed } = excludeTables(model, proposal.excluded);
   model = withColumnEdits(kept, proposal.columnEdits);
@@ -650,6 +655,13 @@ export function applyProposals(model, { source, scope, proposal }) {
     if (!fkColumns.has(k.from.table)) fkColumns.set(k.from.table, new Set());
     k.from.columns.forEach((c) => fkColumns.get(k.from.table).add(c));
   }
+  // Code sets linked to attributes.
+  const links = proposal.codeSets ?? {};
+  if (Object.keys(links).length) {
+    tables = tables.map((t) =>
+      links[t.id] ? { ...t, columns: t.columns.map((c) => (links[t.id][c.name] ? { ...c, codeSet: links[t.id][c.name] } : c)) } : t,
+    );
+  }
   if (fkColumns.size) {
     tables = tables.map((t) =>
       fkColumns.has(t.id) ? { ...t, columns: t.columns.map((c) => (fkColumns.get(t.id).has(c.name) ? { ...c, fk: true } : c)) } : t,
@@ -664,6 +676,37 @@ export function applyProposals(model, { source, scope, proposal }) {
       : rel,
   );
   return { model: { ...model, tables, relationships: withOverrides }, built, broken, removed };
+}
+
+/** Code set links, trimmed: { [tableId]: { [column]: { id: number | null, name } } }. */
+function cleanCodeSets(input) {
+  const out = {};
+  for (const [id, cols] of Object.entries(input && typeof input === 'object' ? input : {}).slice(0, LIMITS.perTable)) {
+    if (id.length > 300 || !cols || typeof cols !== 'object') continue;
+    for (const [column, link] of Object.entries(cols).slice(0, LIMITS.columns)) {
+      if (!column || column.length > 200 || /[\u0000-\u001f]/.test(column) || !link || typeof link !== 'object') continue;
+      const name = str(link.name).slice(0, 200);
+      if (!name) continue;
+      const n = Number(link.id);
+      (out[id] ??= {})[column] = { id: Number.isInteger(n) && n > 0 ? n : null, name };
+    }
+  }
+  return out;
+}
+
+/**
+ * Links an attribute to a reference data code set ({ id, name }; id null for
+ * one not created yet), or unlinks it (null).
+ */
+export function setCodeSetLink(proposal, tableId, column, link) {
+  const codeSets = { ...(proposal.codeSets ?? {}) };
+  const cols = { ...(codeSets[tableId] ?? {}) };
+  const name = str(link?.name);
+  if (name) cols[column] = { id: link.id ?? null, name };
+  else delete cols[column];
+  if (Object.keys(cols).length) codeSets[tableId] = cols;
+  else delete codeSets[tableId];
+  return { ...proposal, codeSets: cleanCodeSets(codeSets) };
 }
 
 /**
@@ -907,8 +950,10 @@ export function removeEntity(proposal, scope, name, { keepReferences = false } =
   const groups = keepReferences ? proposal.groups : (proposal.groups ?? []).map((g) => ({ ...g, members: g.members.filter((m) => m !== id) }));
   const derivations = { ...(proposal.derivations ?? {}) };
   if (!keepReferences) delete derivations[id];
+  const codeSets = { ...(proposal.codeSets ?? {}) };
+  if (!keepReferences) delete codeSets[id];
   const glossary = keepReferences ? proposal.glossary : moveGlossary(proposal.glossary, id, null);
-  return { ...proposal, tables, positions, levelPositions, relationships, foreignKeys, cardinality, star, meta, groups, derivations, glossary };
+  return { ...proposal, tables, positions, levelPositions, relationships, foreignKeys, cardinality, star, meta, groups, derivations, codeSets, glossary };
 }
 
 /** Adds or replaces (by its previous name) a proposed entity, renaming references to it. */
@@ -950,8 +995,13 @@ export function upsertEntity(proposal, scope, entity, previousName = null) {
   }
   const groups = (proposal.groups ?? []).map((g) => (renamed ? { ...g, members: g.members.map((m) => (m === oldId ? newId : m)) } : g));
   const derivations = renamed ? moveDerivations(proposal.derivations, oldId, newId) : proposal.derivations;
+  const codeSets = { ...(proposal.codeSets ?? {}) };
+  if (renamed && codeSets[oldId]) {
+    codeSets[newId] = codeSets[oldId];
+    delete codeSets[oldId];
+  }
   const glossary = renamed ? moveGlossary(proposal.glossary, oldId, newId) : proposal.glossary;
-  return { ...proposal, tables, positions, levelPositions, relationships, foreignKeys, cardinality, star, meta, anchors, groups, derivations, glossary };
+  return { ...proposal, tables, positions, levelPositions, relationships, foreignKeys, cardinality, star, meta, anchors, groups, derivations, codeSets, glossary };
 }
 
 /**
@@ -1039,6 +1089,7 @@ export function retargetContent(content, fromScope, toScope) {
     relationships: (content.relationships ?? []).map((r) => ({ ...r, from: { ...r.from, table: move(r.from?.table) }, to: { ...r.to, table: move(r.to?.table) } })),
     foreignKeys: (content.foreignKeys ?? []).map((k) => ({ ...k, from: { ...k.from, table: move(k.from?.table) }, to: { ...k.to, table: move(k.to?.table) } })),
     columnEdits: moveKeys(content.columnEdits),
+    codeSets: moveKeys(content.codeSets),
     cardinality: moveKeys(content.cardinality),
     star: moveKeys(content.star),
     excluded: (content.excluded ?? []).map(move),
@@ -1122,6 +1173,7 @@ export function renameColumn(proposal, scope, tableId, column, name) {
     tables,
     relationships,
     foreignKeys: renameForeignKeyColumns(proposal.foreignKeys, tableId, renames),
+    codeSets: renameDerivedColumns(proposal.codeSets, tableId, renames, remaining),
     cardinality: moveRel(proposal.cardinality),
     anchors: moveRel(proposal.anchors),
     star: renameStarColumns(proposal.star, tableId, renames, remaining),

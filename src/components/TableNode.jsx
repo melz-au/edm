@@ -136,6 +136,7 @@ function TableNode({ data }) {
             )}
             {star?.bk.has(c.name) && <span className="key bk" title="Business key">BK</span>}
             {c.fk && <span className="key fk" title="Foreign key">FK</span>}
+            {c.codeSet && <span className="key cs" title={`Values from the code set ${c.codeSet.name}`}>CS</span>}
             {derived?.[c.name] && (
               <span
                 className="key derived clickable nodrag"

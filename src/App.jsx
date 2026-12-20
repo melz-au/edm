@@ -66,6 +66,7 @@ import {
   proposedTableId,
   setAttributeGlossary,
   setColumnEdit,
+  setCodeSetLink,
   renameColumn,
   renameEntity,
   LAYOUT_LEVELS,
@@ -298,6 +299,17 @@ export default function App() {
     api.me().then(setMe).catch(() => {});
     refreshPending();
   }, [refdataAvailable, refreshPending]);
+
+  // Code sets in the reference data, for linking attributes to them.
+  const [refSets, setRefSets] = useState([]);
+  const [refOpen, setRefOpen] = useState(null); // a code set to show on the Reference data page
+  useEffect(() => {
+    if (!refdataAvailable || page === 'refdata') return;
+    api.codeSets().then((list) => setRefSets(list.map((s) => ({ id: s.id, name: s.name })))).catch(() => {});
+  }, [refdataAvailable, page]);
+  useEffect(() => {
+    if (page !== 'refdata') setRefOpen(null);
+  }, [page]);
 
   const scope = scopeName(source, catalog, schema);
   const pickScope = scopeName(pickSource, pickCatalog, pickSchema);
@@ -872,7 +884,7 @@ export default function App() {
     const id = proposedTableId(scope, name);
     const entity = next.tables.find((t) => t.name === name);
     const remaining = new Set(entity.columns.map((c) => c.name));
-    next = { ...next, star: renameStarColumns(next.star, id, renames, remaining), derivations: renameDerivedColumns(next.derivations, id, renames, remaining), glossary: renameGlossaryColumns(next.glossary, id, renames, remaining), foreignKeys: renameForeignKeyColumns(next.foreignKeys, id, renames) };
+    next = { ...next, star: renameStarColumns(next.star, id, renames, remaining), derivations: renameDerivedColumns(next.derivations, id, renames, remaining), glossary: renameGlossaryColumns(next.glossary, id, renames, remaining), foreignKeys: renameForeignKeyColumns(next.foreignKeys, id, renames), codeSets: renameDerivedColumns(next.codeSets, id, renames, remaining) };
     const positions = currentPositions();
     if (previous !== name) {
       const oldId = proposedTableId(scope, previous);
@@ -1167,6 +1179,14 @@ export default function App() {
   const tablesById = useMemo(
     () => new Map((view?.tables ?? []).map((t) => [t.id, t])),
     [view],
+  );
+  // Attributes linked to reference data code sets, for the Reference data page.
+  const codeSetUses = useMemo(
+    () =>
+      (merged.model?.tables ?? []).flatMap((t) =>
+        t.columns.filter((c) => c.codeSet).map((c) => ({ table: t.id, tableLabel: tablesById.get(t.id)?.label ?? t.name, column: c.name, link: c.codeSet })),
+      ),
+    [merged, tablesById],
   );
   // Tables with their physical columns, for defining foreign keys at any level.
   const fkTables = useMemo(
@@ -1888,7 +1908,19 @@ export default function App() {
           }}
         />
       )}
-      {page === 'refdata' && <ReferenceData me={me} onChanged={refreshPending} />}
+      {page === 'refdata' && (
+        <ReferenceData
+          me={me}
+          onChanged={refreshPending}
+          openId={refOpen}
+          usedBy={codeSetUses}
+          modelName={savedModel?.name ?? scope}
+          onShowTable={(id) => {
+            setPage('diagram');
+            requestAnimationFrame(() => requestAnimationFrame(() => focusTable(id)));
+          }}
+        />
+      )}
       {page === 'approvals' && <Approvals me={me} onChanged={refreshPending} />}
       {page === 'upload' && <UploadCsv config={config} />}
 
@@ -2591,6 +2623,12 @@ export default function App() {
                 setGlossaryAt({ id: selectedTable.id, column: column ?? null });
                 setPage('glossary');
               }}
+              codeSets={refdataAvailable ? refSets : null}
+              onLinkCodeSet={scope && !selectedTable.external ? (column, link) => editProposal(setCodeSetLink(proposal, selectedTable.id, column, link)) : null}
+              onOpenCodeSet={refdataAvailable ? (id) => {
+                setRefOpen(id);
+                setPage('refdata');
+              } : null}
               source={source}
               onColumnEdit={scope && !selectedTable.external ? (column, patch) => editProposal(setColumnEdit(proposal, { scope, source, table: selectedTable, column, patch })) : null}
               fkTables={fkTables}
