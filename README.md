@@ -504,7 +504,7 @@ Blank fields show what the model suggests, in grey italics. Set your own to repl
 | Attribute type | The ISO 11179 representation term the data type, keys and name suggest (see below) |
 | Derivation type | Derived - Filtered Subtype, Lookup or Direct Mapping |
 | Derivation rule | The derivation's rule |
-| Lookup table | The table a foreign key points to |
+| Lookup table | The table a foreign key points to, else the code set the attribute is linked to |
 
 **Attribute types** are ISO/IEC 11179 representation terms: what kind of value
 an attribute holds. Blank ones are suggested from the data type, keys and the
@@ -783,6 +783,32 @@ example:
 *Create code set* reads all of the column's distinct values. Review the codes,
 add labels and descriptions, and submit. The **Reference data** tab lists code
 sets, where codes can be added, edited, deactivated and reactivated.
+
+**Link code sets to entities.** An attribute's values often come from a
+code set, such as an order's `status` from *Order status*. To record that,
+open the entity's details panel (on the diagram), go to **Reference data**,
+choose **+ Link a code set**, then pick the attribute and the code set.
+
+- **Code set names:** you can search the reference data's code sets by name,
+  ignoring case. A name that isn't there yet is linked by name and shown as
+  *not created yet* until a code set with that name exists. This means you can
+  design reference data before it is built.
+- **What it works on:** links work for tables from the schema and for proposed
+  entities, and are saved with the data model. They follow renames of the
+  entity or attribute, and go when a proposed entity is removed.
+- **Where links show:**
+  - The attribute gets a **CS** badge on the diagram, in the details panel and
+    on the glossary page.
+  - In the glossary, its **Lookup table** defaults to the code set and its
+    **Derivation type** to *Lookup*. A foreign key's table still wins.
+- **Reference data page:**
+  - A code set's page lists the attributes of the open data model that use it.
+    Each links back to its entity on the diagram.
+  - The code set's name in the details panel opens it on the Reference data
+    page.
+- **Code sets created from a column:** those created from one of the table's
+  columns (*Create code set* in the data profile) are listed too. **Link**
+  keeps that link in the data model as well.
 
 **Code mapping.** Other systems often use different codes for the same thing,
 such as billing `A`, `act` and `Active` versus CRM `ACTIVE`. To standardise

@@ -131,3 +131,10 @@ test('an older model\'s entity-level authoritative source is dropped; attribute 
   });
   assert.deepEqual(clean, { 'main.sales.orders': { columns: { status_code: { sourceAttribute: 'CRM' } } } }, 'an old attribute-level authoritative source carries over');
 });
+
+test('an attribute linked to a code set is a lookup into it, unless a foreign key says otherwise', () => {
+  const table = { id: 's.orders', name: 'orders', columns: [{ name: 'status', type: 'string', codeSet: { id: 1, name: 'Order status' } }] };
+  const f = glossaryEntry({ table, glossary: {}, meta: {} }).attributes[0].fields;
+  assert.deepEqual(f.lookupTable, { value: 'Order status (code set)', from: 'model' });
+  assert.equal(f.derivationType.value, 'Lookup');
+});

@@ -98,6 +98,28 @@ LEFT JOIN refdata.code_mapping_v m
   );
 }
 
+/** The attributes of the open data model whose values come from this code set (by id, or by name when linked before it existed). */
+function UsedBy({ set, uses, modelName, onShowTable }) {
+  const mine = uses.filter((u) => u.link.id === set.id || (u.link.id === null && u.link.name.trim().toLowerCase() === set.name.trim().toLowerCase()));
+  if (!mine.length) return null;
+  return (
+    <p className="small codeset-uses">
+      <span className="muted">Used in {modelName ? <>the data model <strong>{modelName}</strong></> : 'this data model'} by </span>
+      {mine.map((u, i) => (
+        <span key={`${u.table}.${u.column}`}>
+          {i > 0 && ', '}
+          {onShowTable ? (
+            <button className="link" onClick={() => onShowTable(u.table)} title="Show the entity on the diagram">{u.tableLabel}</button>
+          ) : (
+            u.tableLabel
+          )}
+          .{u.column}
+        </span>
+      ))}
+    </p>
+  );
+}
+
 function ValueDialog({ set, value, onClose, onSubmitted }) {
   const creating = !value;
   const [form, setForm] = useState({
@@ -163,9 +185,9 @@ function ValueDialog({ set, value, onClose, onSubmitted }) {
   );
 }
 
-export default function ReferenceData({ me, onChanged }) {
+export default function ReferenceData({ me, onChanged, openId = null, usedBy = [], modelName, onShowTable }) {
   const [sets, setSets] = useState(null);
-  const [selectedId, setSelectedId] = useState(null);
+  const [selectedId, setSelectedId] = useState(openId);
   const [detail, setDetail] = useState(null);
   const [pending, setPending] = useState([]);
   const [dialog, setDialog] = useState(null);
@@ -269,6 +291,7 @@ export default function ReferenceData({ me, onChanged }) {
                 <p className="muted small">
                   Updated {new Date(detail.updated_at).toLocaleString()} by {detail.updated_by}
                 </p>
+                <UsedBy set={detail} uses={usedBy} modelName={modelName} onShowTable={onShowTable} />
               </div>
               <button className="btn primary" onClick={() => setDialog({ type: 'value' })}>+ Add code</button>
             </div>

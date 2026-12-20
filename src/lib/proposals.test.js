@@ -700,3 +700,26 @@ test('data types and primary keys changed in the model: existing tables keep the
   assert.deepEqual(q.tables[0].columns[1], { ...q.tables[0].columns[1], pk: true, nullable: false, type: 'VARCHAR(10)' });
   assert.deepEqual(q.columnEdits ?? {}, {}, 'nothing recorded against existing tables');
 });
+
+test('code sets linked to attributes: cleaned, applied, and kept in step with renames and removals', async () => {
+  const { setCodeSetLink, renameColumn: rc, renameEntity: re } = await import('./proposals.js');
+  const model = { tables: [{ id: 's.orders', name: 'orders', columns: [{ name: 'id', type: 'INT', pk: true }, { name: 'status', type: 'STRING' }] }], relationships: [] };
+  let p = validateProposal({});
+  p = setCodeSetLink(p, 's.orders', 'status', { id: 7, name: 'Order status' });
+  p = setCodeSetLink(p, 's.orders', 'id', { id: null, name: ' Planned ' });
+  assert.deepEqual(validateProposal(p).codeSets, { 's.orders': { status: { id: 7, name: 'Order status' }, id: { id: null, name: 'Planned' } } });
+  assert.deepEqual(validateProposal({ codeSets: { 's.x': { a: { id: 'nope', name: 'X' }, b: { id: 3, name: '' } } } }).codeSets, { 's.x': { a: { id: null, name: 'X' } } });
+  const shown = applyProposals(model, { source: 'uc', scope: 's', proposal: p }).model.tables[0];
+  assert.deepEqual(shown.columns.map((c) => c.codeSet?.name ?? null), ['Planned', 'Order status']);
+  p = setCodeSetLink(p, 's.orders', 'id', null);
+  assert.deepEqual(Object.keys(p.codeSets['s.orders']), ['status']);
+  assert.deepEqual(retargetContent(p, 's', 't').codeSets, { 't.orders': { status: { id: 7, name: 'Order status' } } });
+
+  // A proposed entity's links follow its renames and go with it.
+  let q = validateProposal({ tables: [{ name: 'lead', columns: [{ name: 'id', type: 'BIGINT', pk: true }, { name: 'stage', type: 'STRING' }] }] });
+  q = setCodeSetLink(q, 's.lead', 'stage', { id: 2, name: 'Lead stage' });
+  q = rc(q, 's', 's.lead', 'stage', 'stage_code');
+  q = re(q, 's', 's.lead', 'prospect');
+  assert.deepEqual(q.codeSets, { 's.prospect': { stage_code: { id: 2, name: 'Lead stage' } } });
+  assert.deepEqual(removeEntity(q, 's', 'prospect').codeSets, {});
+});
