@@ -29,7 +29,7 @@ import DtsxDialog from './components/DtsxDialog.jsx';
 import PackageSource from './components/PackageSource.jsx';
 import Modal from './components/Modal.jsx';
 import { applyDtsxProposal, tracePackages } from './lib/dtsx.js';
-import { renameGlossaryColumns, setGlossaryEntity } from './lib/glossary.js';
+import { renameGlossaryColumns } from './lib/glossary.js';
 import GlossaryPage from './components/GlossaryPage.jsx';
 import { lineageOf } from './lib/lineage.js';
 import { useEscape } from './lib/escape.js';
@@ -1821,10 +1821,7 @@ export default function App() {
           }
           at={glossaryAt}
           onNavigate={setGlossaryAt}
-          onEntityChange={(id, patch) => {
-            if ('authoritativeSource' in patch) editProposal({ ...proposal, glossary: setGlossaryEntity(proposal.glossary, id, patch) });
-            else setEntityMeta(id, patch);
-          }}
+          onEntityChange={(id, patch) => setEntityMeta(id, patch)}
           onAttributeChange={(id, column, patch) => editProposal(setAttributeGlossary(proposal, scope, id, column, patch))}
           physical={physical}
           onRename={(id, name) => {

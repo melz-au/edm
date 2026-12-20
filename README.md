@@ -356,8 +356,8 @@ that entity.)
 - **Sidebar:** every entity on the diagram, searchable, with a bar showing how
   many of its attributes have a business definition. **Overview** lists all the
   entities with their definitions and coverage.
-- **An entity's page:** its title, then properties (authoritative source,
-  attribute count, coverage), then its **Business definition** and **Notes**
+- **An entity's page:** its title, then properties (attribute count,
+  coverage), then its **Business definition** and **Notes**
   (the entity's Description and Notes) as blocks, then its **Attributes** as a
   table. **Show on diagram** goes back to the diagram with the table selected.
   **Export CSV** writes the entry with one row per attribute.
@@ -396,8 +396,8 @@ that entity.)
   every entity and are kept in this browser.
 - **An attribute's page:** click an attribute's name (or **Open**, shown on
   hover) to open it in a side peek. It has the attribute's properties (data
-  type, attribute type, derivation type, source system attribute, authoritative
-  source, lookup table, default rule, derivation rule), then its business
+  type, attribute type, derivation type, authoritative source, lookup
+  table, default rule, derivation rule), then its business
   definition and notes as blocks. **↑**/**↓** step through the attributes;
   **Esc** or **⇥** closes the peek.
 - **Renaming an attribute:** in a proposed entity, click the attribute's title
@@ -447,8 +447,7 @@ Blank fields show what the model suggests, in grey italics. Set your own to repl
 | Field | Taken from |
 | --- | --- |
 | Business definition | The column comment |
-| Source system attribute | A derivation's source columns |
-| Authoritative source | The entity's authoritative source, or its schema |
+| Authoritative source | A derivation's source columns, or else the table's schema |
 | Attribute type | The ISO 11179 representation term the data type, keys and name suggest (see below) |
 | Derivation type | Derived - Filtered Subtype, Lookup or Direct Mapping |
 | Derivation rule | The derivation's rule |

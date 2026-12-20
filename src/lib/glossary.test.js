@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  cleanAttribute, cleanGlossary, glossaryCsv, glossaryEntry, inferAttributeType, moveGlossary, renameGlossaryColumns, setGlossaryAttribute, setGlossaryEntity,
+  cleanAttribute, cleanGlossary, glossaryCsv, glossaryEntry, inferAttributeType, moveGlossary, renameGlossaryColumns, setGlossaryAttribute,
 } from './glossary.js';
 import { emptyProposal, proposedTableId, removeEntity, retargetContent, setAttributeGlossary, upsertEntity, validateProposal } from './proposals.js';
 
@@ -45,7 +45,6 @@ test('attribute types are inferred from keys, types and names', () => {
 
 test('a glossary entry: set values win, the rest is taken or inferred from the model', () => {
   let glossary = setGlossaryAttribute({}, orders.id, 'status_code', { definition: 'Where the order is in fulfilment', lookupTable: 'ref.order_status', defaultRule: "'NEW'" });
-  glossary = setGlossaryEntity(glossary, orders.id, { authoritativeSource: 'SAP ECC' });
   const entry = glossaryEntry({
     table: orders,
     glossary,
@@ -55,12 +54,12 @@ test('a glossary entry: set values win, the rest is taken or inferred from the m
     labelOf: (id) => id.split('.').pop(),
   });
   assert.deepEqual(entry.entity.definition, { value: 'One row per customer order', from: 'set' });
-  assert.deepEqual(entry.entity.authoritativeSource, { value: 'SAP ECC', from: 'set' });
+  assert.equal(entry.entity.authoritativeSource, undefined, 'no entity-level authoritative source');
   const f = (c) => entry.attributes.find((a) => a.column.name === c).fields;
   assert.deepEqual(f('status_code').definition, { value: 'Where the order is in fulfilment', from: 'set' });
   assert.deepEqual(f('status_code').lookupTable, { value: 'ref.order_status', from: 'set' });
   assert.deepEqual(f('status_code').defaultRule, { value: "'NEW'", from: 'set' });
-  assert.deepEqual(f('status_code').authoritativeSource, { value: 'SAP ECC', from: 'inferred' });
+  assert.deepEqual(f('status_code').sourceAttribute, { value: 'main.sales', from: 'inferred' }, 'defaults to the schema');
   assert.deepEqual(f('total_amount').definition, { value: 'Order total incl. tax', from: 'model' });
   assert.deepEqual(f('customer_id').lookupTable, { value: 'customers', from: 'inferred' });
   assert.deepEqual(f('customer_id').derivationType, { value: 'Lookup', from: 'inferred' });
@@ -72,8 +71,8 @@ test('a glossary entry: set values win, the rest is taken or inferred from the m
 
   const csv = glossaryCsv('Order', entry).split('\r\n');
   assert.equal(csv.length, 1 + orders.columns.length);
-  assert.match(csv[0], /^Entity,Entity definition,Attribute,Data type,Business definition,Source system attribute,Authoritative source,Attribute type,Derivation type,Derivation rule,Lookup table,Default rule,Notes$/);
-  assert.match(csv.find((r) => r.includes('status_code')), /,status_code,string,Where the order is in fulfilment,,SAP ECC,Code,Direct Mapping,,ref\.order_status,'NEW',$/);
+  assert.match(csv[0], /^Entity,Entity definition,Attribute,Data type,Business definition,Authoritative source,Attribute type,Derivation type,Derivation rule,Lookup table,Default rule,Notes$/);
+  assert.match(csv.find((r) => r.includes('status_code')), /,status_code,string,Where the order is in fulfilment,main\.sales,Code,Direct Mapping,,ref\.order_status,'NEW',$/);
 });
 
 test('glossary edits: clearing removes, renames and removals follow, junk is trimmed away', () => {
@@ -123,4 +122,12 @@ test('renamed derivation types saved under their old names read as the new ones'
     ['Foreign key', 'Descriptive', 'Flag', 'Date/time', 'Code'].map((v) => cleanAttribute({ attributeType: v }).attributeType),
     ['Identifier', 'Text', 'Indicator', 'Date Time', 'Code'],
   );
+});
+
+test('an older model\'s entity-level authoritative source is dropped; attribute ones are kept', () => {
+  const clean = cleanGlossary({
+    'main.sales.orders': { entity: { authoritativeSource: 'SAP ECC' }, columns: { status_code: { authoritativeSource: 'CRM' } } },
+    'main.sales.customers': { entity: { authoritativeSource: 'SAP ECC' } },
+  });
+  assert.deepEqual(clean, { 'main.sales.orders': { columns: { status_code: { sourceAttribute: 'CRM' } } } }, 'an old attribute-level authoritative source carries over');
 });

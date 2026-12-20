@@ -14,7 +14,6 @@ const colorOf = (v) => COLORS[[...String(v)].reduce((h, ch) => (h * 31 + ch.char
 const ICON = {
   definition: '≡',
   sourceAttribute: '↗',
-  authoritativeSource: '◎',
   attributeType: '◇',
   derivationType: 'ƒ',
   derivationRule: '</>',
@@ -28,10 +27,10 @@ const ICON = {
 const FROM = { inferred: 'inferred from the model', model: 'from the model' };
 const FIELD = Object.fromEntries(ATTRIBUTE_FIELDS.map((f) => [f.key, f]));
 // The fields shown as properties (the long ones are the page body).
-const PROPERTY_KEYS = ['attributeType', 'derivationType', 'sourceAttribute', 'authoritativeSource', 'lookupTable', 'defaultRule', 'derivationRule'];
+const PROPERTY_KEYS = ['attributeType', 'derivationType', 'sourceAttribute', 'lookupTable', 'defaultRule', 'derivationRule'];
 // The attributes table's columns, after the attribute itself (always shown), in
 // order. Each can be shown or hidden from Properties; 'type' is the data type.
-const COLUMN_KEYS = ['type', 'definition', 'attributeType', 'derivationType', 'sourceAttribute', 'authoritativeSource', 'lookupTable', 'defaultRule', 'derivationRule', 'notes'];
+const COLUMN_KEYS = ['type', 'definition', 'attributeType', 'derivationType', 'sourceAttribute', 'lookupTable', 'defaultRule', 'derivationRule', 'notes'];
 const DEFAULT_HIDDEN = ['derivationRule', 'notes'];
 const WIDE = new Set(['definition', 'derivationRule', 'notes']);
 const HIDDEN_KEY = 'erd.glossary.hiddenColumns';
@@ -42,7 +41,6 @@ const defaultWidth = (k) => (k === 'title' ? 220 : k === 'type' ? 140 : WIDE.has
 const OVERVIEW_COLUMNS = [
   ['entity', 'Entity', 240],
   ['definition', 'Business definition', 360],
-  ['source', 'Authoritative source', 200],
   ['count', 'Attributes', 110],
   ['defined', 'Defined', 140],
 ];
@@ -767,7 +765,6 @@ export default function GlossaryPage({
                           </button>
                         </td>
                         <td className="gp-cell--clip"><Shown field={e.entity.definition} kind="long" empty="—" /></td>
-                        <td className="gp-cell--clip"><Shown field={e.entity.authoritativeSource} empty="—" /></td>
                         <td className="gp-num">{e.attributes.length}</td>
                         <td><Progress entry={e} /></td>
                       </tr>
@@ -860,14 +857,6 @@ export default function GlossaryPage({
                 label="Business name"
                 readOnly={readOnly}
                 onSave={(v) => onEntityChange(table.id, { name: v.trim() || null })}
-              />
-            </Property>
-            <Property icon={ICON.authoritativeSource} label="Authoritative source">
-              <Editable
-                field={entry.entity.authoritativeSource}
-                label="Authoritative source"
-                readOnly={readOnly}
-                onSave={(v) => onEntityChange(table.id, { authoritativeSource: v })}
               />
             </Property>
             <Property icon={ICON.count} label="Attributes">
