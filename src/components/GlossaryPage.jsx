@@ -5,6 +5,7 @@ import { FullWidthToggle, ResizeHandle, useColumnWidths, useStoredState } from '
 import { useEscape } from '../lib/escape.js';
 import { plainText } from '../lib/blocks.js';
 import { entityName } from '../lib/modelLevels.js';
+import { ENTITY_STATUSES, statusOf } from '../lib/entityStatus.js';
 import { ATTRIBUTE_FIELDS, ATTRIBUTE_TYPES, DERIVATION_TYPES, glossaryCsv, glossaryEntry } from '../lib/glossary.js';
 
 // Notion's option colours: an option keeps its colour wherever it shows.
@@ -634,6 +635,7 @@ export default function GlossaryPage({
   const [query, setQuery] = useState('');
   const [attrQuery, setAttrQuery] = useState('');
   const [missingOnly, setMissingOnly] = useState(false);
+  const [tip, setTip] = useState(null); // { text, x, y } for the status dot being hovered
   const [fill, setFill] = useState(null); // { key, from, to } while a fill handle is dragged
   const [filled, setFilled] = useState(null); // { table, key, count, value, undo } after a fill, for Undo
   useEffect(() => {
@@ -683,21 +685,43 @@ export default function GlossaryPage({
       />
       <div className="gp-side__label">Entities · {tables.length}</div>
       <nav className="gp-side__list" aria-label="Entities">
-        {listed.map((t) => (
+        {listed.map((t) => {
+          // Tables from other schemas have no status in this model.
+          const status = t.external ? null : ENTITY_STATUSES.find((x) => x.id === statusOf(metaOf(t)));
+          const statusText = status && `${status.label}: ${status.hint}`;
+          return (
           <button
             key={t.id}
             type="button"
             className={`gp-side__item${table?.id === t.id ? ' active' : ''}`}
             onClick={() => onNavigate({ id: t.id, column: null })}
-            title={t.id}
+            title={status ? `${t.id}\nStatus: ${status.label}` : t.id}
+            aria-label={`${t.label ?? t.name}${status ? `, ${status.label}` : ''}`}
           >
             <span className="gp-side__icon">{t.proposed ? '✦' : '▦'}</span>
+            {status && (
+              <span
+                className={`status-dot gp-side__status ${status.id}`}
+                aria-hidden="true"
+                onMouseEnter={(e) => {
+                  const r = e.currentTarget.getBoundingClientRect();
+                  setTip({ text: statusText, x: r.left + r.width / 2, y: r.bottom + 6 });
+                }}
+                onMouseLeave={() => setTip(null)}
+              />
+            )}
             <span className="gp-side__name">{t.label ?? t.name}</span>
             <Progress entry={entries.get(t.id)} />
           </button>
-        ))}
+          );
+        })}
         {!listed.length && <div className="muted small gp-side__none">No entities match.</div>}
       </nav>
+      {tip && (
+        <div className="gp-tip" role="tooltip" style={{ left: tip.x, top: tip.y }}>
+          {tip.text}
+        </div>
+      )}
     </aside>
   );
 

@@ -1361,3 +1361,12 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .codesets__form select, .codesets__form input { flex: 1; min-width: 0; border: 1px solid var(--border); border-radius: 5px; padding: 4px 6px; font: inherit; font-size: 12px; color: var(--text); background: var(--panel); }
 .codesets__form p { margin: 0; }
 .codesets__actions { display: flex; justify-content: flex-end; gap: 6px; }
+
+/* Glossary sidebar: entity status dot and its tooltip */
+.gp-side__status { flex-shrink: 0; margin: 0 -2px; cursor: help; }
+.gp-side__status::before { content: ''; display: block; width: 18px; height: 18px; margin: -5px; } /* a bigger hover target */
+.gp-tip {
+  position: fixed; z-index: 50; transform: translateX(-12px); max-width: 260px; pointer-events: none;
+  background: #1f1f1f; color: #fff; font-size: 12px; line-height: 1.35; padding: 5px 8px; border-radius: 5px;
+  box-shadow: 0 4px 12px rgba(15, 15, 15, 0.2);
+}
