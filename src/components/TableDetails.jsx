@@ -201,6 +201,10 @@ export default function TableDetails({
   const categorical = new Set(profile?.columns.filter((c) => c.categorical).map((c) => c.name));
   const piiNames = new Set(profile?.columns.filter((c) => c.pii).map((c) => c.name));
   const physical = level === 'physical';
+  // What each model level shows. Conceptual: the entity, what it means and how
+  // it relates. Logical: that plus its attributes, keys and reference data.
+  // Physical: everything, including how it is stored, loaded and profiled.
+  const conceptual = level === 'conceptual';
   const editable = physical && onColumnEdit;
   const edit = (column, patch) => {
     try {
@@ -269,10 +273,11 @@ export default function TableDetails({
             {table.proposed && <span className="tag proposed">proposed</span>}
             {table.included && <span className="tag" title="Added to the data model from another schema">{table.home}</span>}
           </div>
-          <div className="details__subtitle">
-            {table.renamedFrom && <>Renamed from <code>{table.renamedFrom}</code> · </>}
-            {table.id}
-          </div>
+          {physical ? (
+            <div className="details__subtitle">{table.id}</div>
+          ) : (
+            table.renamedFrom && <div className="details__subtitle">Table <code>{table.renamedFrom}</code></div>
+          )}
         </div>
         {onShowGlossary && (
           <button className="btn small details__glossary" onClick={() => onShowGlossary()} title="Business glossary entry for this entity and its attributes">
@@ -286,8 +291,9 @@ export default function TableDetails({
         <>
           <p className="muted small">Proposed in this data model; it doesn't exist in the source yet.</p>
           <div className="details__actions">
-            {onEditEntity && <button className="btn small" onClick={onEditEntity}>Edit entity</button>}
-            {onShowDdl && <button className="btn small" onClick={onShowDdl}>DDL</button>}
+            {/* Editing its columns and their types, and its DDL, are physical. */}
+            {physical && onEditEntity && <button className="btn small" onClick={onEditEntity}>Edit entity</button>}
+            {physical && onShowDdl && <button className="btn small" onClick={onShowDdl}>DDL</button>}
             {onRemoveEntity && <button className="btn small danger" onClick={onRemoveEntity}>Remove from model</button>}
           </div>
         </>
@@ -301,7 +307,7 @@ export default function TableDetails({
           Remove from model
         </button>
       )}
-      {onEditData && (
+      {physical && onEditData && (
         <button className="btn small" onClick={onEditData}>
           Edit master data
         </button>
@@ -321,114 +327,118 @@ export default function TableDetails({
       )}
       {onMetaChange && <MetaSection table={table} meta={meta} onChange={onMetaChange} />}
 
-      <h4>
-        {physical ? 'Columns' : 'Attributes'}
-        {q && <span className="muted"> · {columns.length} of {table.columns.length}</span>}
-      </h4>
-      {table.columns.length > 0 && (
-        <input
-          type="search"
-          className="details__col-search"
-          placeholder={physical ? 'Search columns…' : 'Search attributes…'}
-          value={colQuery}
-          onChange={(e) => setColQuery(e.target.value)}
-          aria-label={physical ? 'Search columns' : 'Search attributes'}
-        />
-      )}
-      <table className="details__columns">
-        <tbody>
-          {q && !columns.length && (
-            <tr>
-              <td className="muted small">No {physical ? 'columns' : 'attributes'} match "{colQuery.trim()}".</td>
-            </tr>
+      {!conceptual && (
+        <>
+          <h4>
+            {physical ? 'Columns' : 'Attributes'}
+            {q && <span className="muted"> · {columns.length} of {table.columns.length}</span>}
+          </h4>
+          {table.columns.length > 0 && (
+            <input
+              type="search"
+              className="details__col-search"
+              placeholder={physical ? 'Search columns…' : 'Search attributes…'}
+              value={colQuery}
+              onChange={(e) => setColQuery(e.target.value)}
+              aria-label={physical ? 'Search columns' : 'Search attributes'}
+            />
           )}
-          {columns.map((c) => (
-            <tr key={c.name} title={[c.comment, !physical && c.name].filter(Boolean).join('\n') || undefined}>
-              <td className="keys">
-                {editable ? (
-                  <button
-                    type="button"
-                    className={`key key-btn ${c.pk ? 'pk' : 'off'}${c.sourcePk !== undefined ? ' edited' : ''}`}
-                    aria-pressed={Boolean(c.pk)}
-                    aria-label={`${c.name}: primary key`}
-                    title={`${c.pk ? 'Part of the primary key: click to take it out' : 'Click to make it part of the primary key'}${c.sourcePk !== undefined ? `. Changed in this data model (the source says ${c.sourcePk ? 'it is' : 'it isn’t'})` : ''}`}
-                    onClick={() => edit(c.name, { pk: !c.pk })}
-                  >
-                    {c.pk ? pkLabel.get(c.name) : 'PK'}
-                  </button>
-                ) : (
-                  c.pk && <span className="key pk">{pkLabel.get(c.name)}</span>
-                )}
-                {editable && onAddForeignKey ? (
-                  definedKeys(c.name).length ? (
-                    <button
-                      type="button"
-                      className="key key-btn fk edited"
-                      aria-label={`${c.name}: remove foreign key`}
-                      title={`Foreign key defined in this data model (→ ${definedKeys(c.name).map((r) => label(r.to.table)).join(', ')}): click to remove it`}
-                      onClick={() => definedKeys(c.name).forEach((r) => onRemoveForeignKey(r.id))}
-                    >
-                      FK
-                    </button>
-                  ) : c.fk ? (
-                    <span className="key fk" title="Foreign key declared in the source">FK</span>
-                  ) : (
-                    <button
-                      type="button"
-                      className="key key-btn off"
-                      aria-label={`${c.name}: make a foreign key`}
-                      title="Make it a foreign key: choose the table it references"
-                      onClick={() => setAddingFk({ table: table.id, column: c.name })}
-                    >
-                      FK
-                    </button>
-                  )
-                ) : (
-                  c.fk && <span className="key fk">FK</span>
-                )}
-                {c.codeSet && <span className="key cs" title={`Values from the code set ${c.codeSet.name}`}>CS</span>}
-                {derivations?.[c.name] && <span className="key derived" title={`Derived: ${derivations[c.name].rule}`}>ƒx</span>}
-                {piiNames.has(c.name) && <span className="key pii">PII</span>}
-                {categorical.has(c.name) && !piiNames.has(c.name) && <span className="key cat">CAT</span>}
-              </td>
-              <td className={`${c.nullable ? '' : 'required'}${derivations?.[c.name] ? ' derived' : ''}`}>{c.label ?? c.name}</td>
-              {/* Data types are physical: the logical view leaves them out. */}
-              {physical && (
-                <td className={`type${c.sourceType !== undefined ? ' edited' : ''}`}>
-                  {editable ? (
-                    <button
-                      type="button"
-                      className="type-btn"
-                      aria-label={`${c.name}: data type ${c.type}`}
-                      title={c.sourceType !== undefined ? `Changed in this data model; the source says ${c.sourceType}. Click to change.` : 'Click to change the data type'}
-                      onClick={(e) => openType(e, c.name)}
-                    >
-                      {c.type}
-                    </button>
-                  ) : (
-                    c.type
-                  )}
-                </td>
+          <table className="details__columns">
+            <tbody>
+              {q && !columns.length && (
+                <tr>
+                  <td className="muted small">No {physical ? 'columns' : 'attributes'} match "{colQuery.trim()}".</td>
+                </tr>
               )}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {editError && <div className="edit-error small">{editError}</div>}
-      {editable && !table.proposed && (
-        <p className="muted small">Click a type or key to change it. Changes are kept in this data model; the source isn't changed.</p>
-      )}
-      {typeAt?.table === table.id && (
-        <TypePicker
-          source={source}
-          value={table.columns.find((c) => c.name === typeAt.column)?.type}
-          onPick={(type) => edit(typeAt.column, { type })}
-          onClose={() => setTypeAt(null)}
-          style={typeAt.style}
-        />
+              {columns.map((c) => (
+                <tr key={c.name} title={[c.comment, !physical && c.name].filter(Boolean).join('\n') || undefined}>
+                  <td className="keys">
+                    {editable ? (
+                      <button
+                        type="button"
+                        className={`key key-btn ${c.pk ? 'pk' : 'off'}${c.sourcePk !== undefined ? ' edited' : ''}`}
+                        aria-pressed={Boolean(c.pk)}
+                        aria-label={`${c.name}: primary key`}
+                        title={`${c.pk ? 'Part of the primary key: click to take it out' : 'Click to make it part of the primary key'}${c.sourcePk !== undefined ? `. Changed in this data model (the source says ${c.sourcePk ? 'it is' : 'it isn’t'})` : ''}`}
+                        onClick={() => edit(c.name, { pk: !c.pk })}
+                      >
+                        {c.pk ? pkLabel.get(c.name) : 'PK'}
+                      </button>
+                    ) : (
+                      c.pk && <span className="key pk">{pkLabel.get(c.name)}</span>
+                    )}
+                    {editable && onAddForeignKey ? (
+                      definedKeys(c.name).length ? (
+                        <button
+                          type="button"
+                          className="key key-btn fk edited"
+                          aria-label={`${c.name}: remove foreign key`}
+                          title={`Foreign key defined in this data model (→ ${definedKeys(c.name).map((r) => label(r.to.table)).join(', ')}): click to remove it`}
+                          onClick={() => definedKeys(c.name).forEach((r) => onRemoveForeignKey(r.id))}
+                        >
+                          FK
+                        </button>
+                      ) : c.fk ? (
+                        <span className="key fk" title="Foreign key declared in the source">FK</span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="key key-btn off"
+                          aria-label={`${c.name}: make a foreign key`}
+                          title="Make it a foreign key: choose the table it references"
+                          onClick={() => setAddingFk({ table: table.id, column: c.name })}
+                        >
+                          FK
+                        </button>
+                      )
+                    ) : (
+                      c.fk && <span className="key fk">FK</span>
+                    )}
+                    {c.codeSet && <span className="key cs" title={`Values from the code set ${c.codeSet.name}`}>CS</span>}
+                    {physical && derivations?.[c.name] && <span className="key derived" title={`Derived: ${derivations[c.name].rule}`}>ƒx</span>}
+                    {physical && piiNames.has(c.name) && <span className="key pii">PII</span>}
+                    {physical && categorical.has(c.name) && !piiNames.has(c.name) && <span className="key cat">CAT</span>}
+                  </td>
+                  <td className={`${c.nullable ? '' : 'required'}${physical && derivations?.[c.name] ? ' derived' : ''}`}>{c.label ?? c.name}</td>
+                  {/* Data types are physical: the logical view leaves them out. */}
+                  {physical && (
+                    <td className={`type${c.sourceType !== undefined ? ' edited' : ''}`}>
+                      {editable ? (
+                        <button
+                          type="button"
+                          className="type-btn"
+                          aria-label={`${c.name}: data type ${c.type}`}
+                          title={c.sourceType !== undefined ? `Changed in this data model; the source says ${c.sourceType}. Click to change.` : 'Click to change the data type'}
+                          onClick={(e) => openType(e, c.name)}
+                        >
+                          {c.type}
+                        </button>
+                      ) : (
+                        c.type
+                      )}
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {editError && <div className="edit-error small">{editError}</div>}
+          {editable && !table.proposed && (
+            <p className="muted small">Click a type or key to change it. Changes are kept in this data model; the source isn't changed.</p>
+          )}
+          {typeAt?.table === table.id && (
+            <TypePicker
+              source={source}
+              value={table.columns.find((c) => c.name === typeAt.column)?.type}
+              onPick={(type) => edit(typeAt.column, { type })}
+              onClose={() => setTypeAt(null)}
+              style={typeAt.style}
+            />
+          )}
+        </>
       )}
 
-      {derivations && (
+      {physical && derivations && (
         <DerivationSection
           key={table.id}
           table={table}
@@ -441,7 +451,7 @@ export default function TableDetails({
         />
       )}
 
-      {onLinkCodeSet && (
+      {!conceptual && onLinkCodeSet && (
         <CodeSetSection
           key={table.id}
           table={table}
@@ -452,7 +462,7 @@ export default function TableDetails({
         />
       )}
 
-      {packageCount > 0 && (
+      {physical && packageCount > 0 && (
         <>
           <h4>Packages and models</h4>
           {packageTrace?.length ? (
@@ -490,7 +500,7 @@ export default function TableDetails({
         </>
       )}
 
-      {sampleSource && (
+      {physical && sampleSource && (
         <SampleSection
           source={sampleSource}
           table={table}
@@ -498,22 +508,24 @@ export default function TableDetails({
         />
       )}
 
-      {onStarChange && (
+      {physical && onStarChange && (
         <StarSection table={table} annotation={starAnnotation} issues={starIssues} onChange={onStarChange} onFix={onStarFix} />
       )}
 
-      <ProfileSection
-        table={table}
-        profile={profile}
-        canProfile={canProfile}
-        onProfile={onProfile}
-        linked={linked}
-        mapped={mapped}
-        onCreateCodeSet={onCreateCodeSet}
-        onMapCodes={onMapCodes}
-      />
+      {physical && (
+        <ProfileSection
+          table={table}
+          profile={profile}
+          canProfile={canProfile}
+          onProfile={onProfile}
+          linked={linked}
+          mapped={mapped}
+          onCreateCodeSet={onCreateCodeSet}
+          onMapCodes={onMapCodes}
+        />
+      )}
 
-      {dqSource && !table.external && !table.proposed && (
+      {physical && dqSource && !table.external && !table.proposed && (
         <DataQuality source={dqSource} table={table} onChanged={onDqChanged} />
       )}
 
