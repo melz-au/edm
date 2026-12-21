@@ -400,9 +400,11 @@ that entity.)
   many of its attributes have a business definition. A coloured dot before the
   name shows the entity's status: grey *In Draft*, amber *In Review*, green
   *Approved* or red *To be Removed*. Hover the dot for the status and what it
-  means. Tables from other schemas have no dot. **Overview** lists all the
+  means. Tables from other schemas have no dot. To change an entity's status,
+  open its page and click **Status**: pick one of the four, with the mouse or
+  **↑**/**↓** and **Enter**. It changes on the diagram too. **Overview** lists all the
   entities with their definitions and coverage.
-- **An entity's page:** its title, then properties (attribute count,
+- **An entity's page:** its title, then properties (status, attribute count,
   coverage), then its **Business definition** and **Notes**
   (the entity's Description and Notes) as blocks, then its **Attributes** as a
   table. **Show on diagram** goes back to the diagram with the table selected.

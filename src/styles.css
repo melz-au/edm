@@ -1370,3 +1370,15 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
   background: #1f1f1f; color: #fff; font-size: 12px; line-height: 1.35; padding: 5px 8px; border-radius: 5px;
   box-shadow: 0 4px 12px rgba(15, 15, 15, 0.2);
 }
+
+/* Glossary: entity status property */
+.gp-status { display: inline-flex; align-items: center; gap: 6px; padding: 1px 8px 1px 6px; border-radius: 10px; font-size: 13px; line-height: 20px; white-space: nowrap; }
+.gp-status.draft { background: var(--status-draft-bg); color: var(--status-draft); }
+.gp-status.review { background: var(--status-review-bg); color: var(--status-review); }
+.gp-status.approved { background: var(--status-approved-bg); color: var(--status-approved); }
+.gp-status.remove { background: var(--status-remove-bg); color: var(--status-remove); }
+.gp-status-value { position: relative; }
+.gp-status-menu { top: calc(100% + 2px); min-width: 320px; }
+.gp-status-menu .gp-select__list:focus { outline: none; }
+.gp-status-menu__hint { flex: 1; color: var(--n-muted); font-size: 12.5px; }
+.gp-status-menu__check { color: var(--n-blue); }

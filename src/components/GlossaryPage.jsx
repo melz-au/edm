@@ -23,6 +23,7 @@ const ICON = {
   notes: '✎',
   dataType: '#',
   count: '∑',
+  status: '◉',
   kind: '◆',
 };
 const FROM = { inferred: 'inferred from the model', model: 'from the model' };
@@ -447,6 +448,82 @@ function RenameValue({ value, readOnly, onRename, label = 'Table name' }) {
 }
 
 /** A property row: icon and name, then the value. */
+/** An entity's review status: a coloured pill that opens a menu of the four statuses. */
+function StatusValue({ status, readOnly, onPick }) {
+  const [open, setOpen] = useState(false);
+  const [i, setI] = useState(0);
+  const ref = useRef(null);
+  useOutside(ref, () => setOpen(false), open);
+  const current = ENTITY_STATUSES.find((x) => x.id === status) ?? ENTITY_STATUSES[0];
+  const pill = (x) => (
+    <span className={`gp-status ${x.id}`}>
+      <span className={`status-dot ${x.id}`} aria-hidden="true" />
+      {x.label}
+    </span>
+  );
+  if (readOnly) return <div className="gp-value gp-value--readonly" title={current.hint}>{pill(current)}</div>;
+  const choose = (x) => {
+    setOpen(false);
+    if (x.id !== current.id) onPick(x.id);
+  };
+  return (
+    <div className={`gp-value gp-status-value${open ? ' gp-value--open' : ''}`} ref={ref}>
+      <button
+        type="button"
+        className="gp-value__btn"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={`Status: ${current.label}. Change status`}
+        title={current.hint}
+        onClick={() => {
+          setI(ENTITY_STATUSES.indexOf(current));
+          setOpen((o) => !o);
+        }}
+      >
+        {pill(current)}
+      </button>
+      {open && (
+        <div className="gp-pop gp-select gp-status-menu" role="listbox" aria-label="Status">
+          <div
+            className="gp-select__list"
+            tabIndex={-1}
+            ref={(el) => el?.focus()}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                setI((x) => (x + (e.key === 'ArrowDown' ? 1 : -1) + ENTITY_STATUSES.length) % ENTITY_STATUSES.length);
+              } else if (e.key === 'Enter') {
+                e.preventDefault();
+                choose(ENTITY_STATUSES[i]);
+              } else if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                setOpen(false);
+              }
+            }}
+          >
+            {ENTITY_STATUSES.map((x, j) => (
+              <button
+                key={x.id}
+                type="button"
+                role="option"
+                aria-selected={x.id === current.id}
+                className={j === i ? 'active' : undefined}
+                onMouseEnter={() => setI(j)}
+                onClick={() => choose(x)}
+              >
+                {pill(x)}
+                <span className="gp-status-menu__hint">{x.hint}</span>
+                {x.id === current.id && <span className="gp-status-menu__check" aria-hidden="true">✓</span>}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Property({ icon, label, hint, children }) {
   return (
     <div className="gp-prop">
@@ -962,6 +1039,11 @@ export default function GlossaryPage({
                 onSave={(v) => onEntityChange(table.id, { name: v.trim() || null })}
               />
             </Property>
+            {!table.external && (
+              <Property icon={ICON.status} label="Status" hint="Where the entity stands in review. It shows on the diagram and in the list on the left.">
+                <StatusValue status={statusOf(metaOf(table))} readOnly={readOnly} onPick={(status) => onEntityChange(table.id, { status })} />
+              </Property>
+            )}
             <Property icon={ICON.count} label="Attributes">
               <div className="gp-value gp-value--readonly">{n}</div>
             </Property>
