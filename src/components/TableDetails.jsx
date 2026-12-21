@@ -195,7 +195,7 @@ export default function TableDetails({
   }
   const q = colQuery.trim().toLowerCase();
   const columns = q
-    ? table.columns.filter((c) => [c.name, c.label, c.displayType ?? c.type, c.comment].some((v) => v && String(v).toLowerCase().includes(q)))
+    ? table.columns.filter((c) => [c.name, c.label, level === 'physical' && c.type, c.comment].some((v) => v && String(v).toLowerCase().includes(q)))
     : table.columns;
   const pkLabel = pkLabels(table);
   const categorical = new Set(profile?.columns.filter((c) => c.categorical).map((c) => c.name));
@@ -392,21 +392,24 @@ export default function TableDetails({
                 {categorical.has(c.name) && !piiNames.has(c.name) && <span className="key cat">CAT</span>}
               </td>
               <td className={`${c.nullable ? '' : 'required'}${derivations?.[c.name] ? ' derived' : ''}`}>{c.label ?? c.name}</td>
-              <td className={`type${c.sourceType !== undefined ? ' edited' : ''}`}>
-                {editable ? (
-                  <button
-                    type="button"
-                    className="type-btn"
-                    aria-label={`${c.name}: data type ${c.type}`}
-                    title={c.sourceType !== undefined ? `Changed in this data model; the source says ${c.sourceType}. Click to change.` : 'Click to change the data type'}
-                    onClick={(e) => openType(e, c.name)}
-                  >
-                    {c.type}
-                  </button>
-                ) : (
-                  c.displayType ?? c.type
-                )}
-              </td>
+              {/* Data types are physical: the logical view leaves them out. */}
+              {physical && (
+                <td className={`type${c.sourceType !== undefined ? ' edited' : ''}`}>
+                  {editable ? (
+                    <button
+                      type="button"
+                      className="type-btn"
+                      aria-label={`${c.name}: data type ${c.type}`}
+                      title={c.sourceType !== undefined ? `Changed in this data model; the source says ${c.sourceType}. Click to change.` : 'Click to change the data type'}
+                      onClick={(e) => openType(e, c.name)}
+                    >
+                      {c.type}
+                    </button>
+                  ) : (
+                    c.type
+                  )}
+                </td>
+              )}
             </tr>
           ))}
         </tbody>
