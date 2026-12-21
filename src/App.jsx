@@ -595,16 +595,6 @@ export default function App() {
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const lineSummary = (stats) =>
     `${plural(stats.crossings, 'line crossing')}${stats.throughTables ? `, ${plural(stats.throughTables, 'line')} over other tables` : ''}`;
-  /** Puts tables back where they were (an Undo for tidying). */
-  const restorePositions = (before, changed) => {
-    nextPositions.current = { positions: before, keepViewport: true };
-    layout();
-    if (changed) {
-      setDirty(true);
-      setRevision((r) => r + 1);
-    }
-    setNotice('Restored the previous arrangement.');
-  };
 
   // Tidies one group where it is: its tables close together, with the fewest
   // crossing lines and lines over tables, in the least space.
@@ -631,20 +621,7 @@ export default function App() {
         layout();
         setDirty(true);
         setRevision((r) => r + 1);
-        setNotice(
-          <>
-            Tidied {group.name}: {lineSummary(result.after)} (was {lineSummary(result.before)}).{' '}
-            <button
-              className="link"
-              onClick={(e) => {
-                e.stopPropagation();
-                restorePositions(before, true);
-              }}
-            >
-              Undo
-            </button>
-          </>,
-        );
+        setNotice(null);
       } catch (err) {
         setNotice(`Couldn't tidy ${group.name}: ${err.message}`);
       } finally {
@@ -679,32 +656,7 @@ export default function App() {
           setDirty(true);
           setRevision((r) => r + 1);
         }
-        const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-        const { after, before: was } = result;
-        const summary = `${plural(after.crossings, 'line crossing')}${after.throughTables ? `, ${plural(after.throughTables, 'line')} over other tables` : ''}`;
-        const previously = was
-          ? ` (was ${plural(was.crossings, 'crossing')}${was.throughTables ? `, ${plural(was.throughTables, 'line')} over other tables` : ''})`
-          : '';
-        setNotice(
-          <>
-            Tidied up: {summary}{previously}.{' '}
-            <button
-              className="link"
-              onClick={(e) => {
-                e.stopPropagation();
-                nextPositions.current = { positions: before };
-                layout();
-                if (changed) {
-                  setDirty(true);
-                  setRevision((r) => r + 1);
-                }
-                setNotice('Restored the previous arrangement.');
-              }}
-            >
-              Undo
-            </button>
-          </>,
-        );
+        setNotice(null);
       } catch (err) {
         setNotice(`Couldn't tidy up: ${err.message}`);
       } finally {

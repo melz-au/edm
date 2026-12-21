@@ -27,8 +27,7 @@ configuration.
   and several table orders. It keeps the one with the fewest crossing lines,
   then the fewest lines running over other tables, then the shortest lines.
   Tables in a group are kept together, so no other table lands inside the
-  group's box. Lineage lines count too while they are shown. A notice reports
-  the crossings before and after, with **Undo**. In a saved model the new
+  group's box. Lineage lines count too while they are shown. In a saved model the new
   arrangement is saved like any move.
 - Hover or select a table to highlight its relationships. The details panel lists
   its columns, the tables it references and the tables that reference it.
@@ -247,8 +246,8 @@ You can design new tables on top of a schema's ERD and save the result as a
 
    The search tries layered and grid arrangements, then swaps tables to
    improve on them. It takes up to about a second and a half for a large
-   group. A notice reports the line crossings before and after, with
-   **Undo**. If nothing better is found, the group is left as it is.
+   group. If nothing better is found, the group is left as it is, and a
+   notice says so.
 6. **Leave tables out.** Right-click an existing table, or open its details
    panel, and choose **Remove from model** to leave it out of this data model,
    along with its relationships. Only the model changes: the table and its data
@@ -401,9 +400,11 @@ that entity.)
   many of its attributes have a business definition. A coloured dot before the
   name shows the entity's status: grey *In Draft*, amber *In Review*, green
   *Approved* or red *To be Removed*. Hover the dot for the status and what it
-  means. Tables from other schemas have no dot. **Overview** lists all the
+  means. Tables from other schemas have no dot. To change an entity's status,
+  open its page and click **Status**: pick one of the four, with the mouse or
+  **↑**/**↓** and **Enter**. It changes on the diagram too. **Overview** lists all the
   entities with their definitions and coverage.
-- **An entity's page:** its title, then properties (attribute count,
+- **An entity's page:** its title, then properties (status, attribute count,
   coverage), then its **Business definition** and **Notes**
   (the entity's Description and Notes) as blocks, then its **Attributes** as a
   table. **Show on diagram** goes back to the diagram with the table selected.
