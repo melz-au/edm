@@ -12,20 +12,6 @@ import { ATTRIBUTE_FIELDS, ATTRIBUTE_TYPES, DERIVATION_TYPES, glossaryCsv, gloss
 const COLORS = ['gray', 'brown', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'red'];
 const colorOf = (v) => COLORS[[...String(v)].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) % COLORS.length];
 
-const ICON = {
-  definition: '≡',
-  sourceAttribute: '↗',
-  attributeType: '◇',
-  derivationType: 'ƒ',
-  derivationRule: '</>',
-  lookupTable: '⌕',
-  defaultRule: '⊙',
-  notes: '✎',
-  dataType: '#',
-  count: '∑',
-  status: '◉',
-  kind: '◆',
-};
 const FROM = { inferred: 'inferred from the model', model: 'from the model' };
 const FIELD = Object.fromEntries(ATTRIBUTE_FIELDS.map((f) => [f.key, f]));
 // The fields shown as properties (the long ones are the page body).
@@ -37,7 +23,6 @@ const DEFAULT_HIDDEN = ['derivationRule', 'notes'];
 const WIDE = new Set(['definition', 'derivationRule', 'notes']);
 const HIDDEN_KEY = 'erd.glossary.hiddenColumns';
 const columnLabel = (k) => (k === 'type' ? 'Data type' : FIELD[k].label);
-const columnIcon = (k) => (k === 'type' ? '#' : ICON[k]);
 // Widths for columns not resized yet, once a table has been resized.
 const defaultWidth = (k) => (k === 'title' ? 220 : k === 'type' ? 140 : WIDE.has(k) ? 300 : 170);
 const OVERVIEW_COLUMNS = [
@@ -94,7 +79,7 @@ function ColumnMenu({ hidden, onChange }) {
         onClick={() => setOpen((v) => !v)}
         title="Choose the columns the table shows"
       >
-        ☰ Properties{hidden.length ? ` · ${hidden.length} hidden` : ''}
+        Properties{hidden.length ? ` · ${hidden.length} hidden` : ''}
       </button>
       {open && (
         <div className="gp-pop gp-cols__menu" role="dialog" aria-label="Columns shown in the table">
@@ -109,7 +94,6 @@ function ColumnMenu({ hidden, onChange }) {
           </div>
           <ul className="gp-cols__list">
             <li className="gp-cols__item gp-cols__item--fixed" title="The attribute is always shown">
-              <span className="gp-th-icon">Aa</span>
               <span className="grow">Attribute</span>
               <span className="gp-switch gp-switch--on gp-switch--locked" aria-hidden="true" />
             </li>
@@ -118,7 +102,6 @@ function ColumnMenu({ hidden, onChange }) {
               return (
                 <li key={k}>
                   <button type="button" className="gp-cols__item" role="switch" aria-checked={on} onClick={() => toggle(k)}>
-                    <span className="gp-th-icon">{columnIcon(k)}</span>
                     <span className="grow">{columnLabel(k)}</span>
                     <span className={`gp-switch${on ? ' gp-switch--on' : ''}`} aria-hidden="true" />
                   </button>
@@ -524,11 +507,10 @@ function StatusValue({ status, readOnly, onPick }) {
   );
 }
 
-function Property({ icon, label, hint, children }) {
+function Property({ label, hint, children }) {
   return (
     <div className="gp-prop">
       <div className="gp-prop__name" title={hint ?? undefined}>
-        <span className="gp-prop__icon" aria-hidden="true">{icon}</span>
         {label}
       </div>
       <div className="gp-prop__value">{children}</div>
@@ -588,7 +570,6 @@ function AttributePeek({ entityLabel, entityName, attribute, index, count, readO
         <span className="muted small">{index + 1} of {count}</span>
       </div>
       <div className="gp-peek__page">
-        <div className="gp-page__icon" aria-hidden="true">{c.pk ? '🔑' : c.fk ? '🔗' : '▤'}</div>
         {/* In the physical view the title is the column's name, and renames it. */}
         <Title
           peek
@@ -599,14 +580,12 @@ function AttributePeek({ entityLabel, entityName, attribute, index, count, readO
         {c.label && c.label !== c.name && <div className="muted small gp-subtitle">Column <code>{c.name}</code> of {entityName}</div>}
         <div className="gp-props">
           <Property
-            icon="Aa"
             label="Column name"
             hint={onRename ? 'The column’s name in the DDL. Renaming keeps its keys, links, derivations and glossary entry.' : 'A column of a table already in the schema keeps its name.'}
           >
             <RenameValue value={c.name} label="Column name" readOnly={!onRename} onRename={(v) => onRename(c.name, v)} />
           </Property>
           <Property
-            icon={ICON.dataType}
             label="Data type"
             hint={onTypeChange ? (proposed ? `A ${source === 'lakebase' ? 'Lakebase (Postgres)' : 'Databricks'} type; it goes into the entity’s DDL.` : 'Changed in this data model (and its DDL); the source isn’t changed.') : 'Data types of tables from another schema are changed in their source.'}
           >
@@ -627,7 +606,6 @@ function AttributePeek({ entityLabel, entityName, attribute, index, count, readO
           {PROPERTY_KEYS.map((k) => (
             <Property
               key={k}
-              icon={ICON[k]}
               label={FIELD[k].label}
               hint={k === 'derivationRule' && derived ? 'The column’s derivation rule (also under Derived columns on the diagram).' : null}
             >
@@ -750,7 +728,7 @@ export default function GlossaryPage({
     <aside className="gp-side">
       <div className="gp-side__head">Glossary</div>
       <button type="button" className={`gp-side__item${!table ? ' active' : ''}`} onClick={() => onNavigate({ id: null, column: null })}>
-        <span className="gp-side__icon">◫</span> Overview
+        Overview
       </button>
       <input
         type="search"
@@ -775,7 +753,6 @@ export default function GlossaryPage({
             title={status ? `${t.id}\nStatus: ${status.label}` : t.id}
             aria-label={`${t.label ?? t.name}${status ? `, ${status.label}` : ''}`}
           >
-            <span className="gp-side__icon">{t.proposed ? '✦' : '▦'}</span>
             {status && (
               <span
                 className={`status-dot gp-side__status ${status.id}`}
@@ -832,7 +809,6 @@ export default function GlossaryPage({
             <FullWidthToggle on={fullWidth} onChange={setFullWidth} />
           </div>
           <div className={`gp-page gp-page--wide${fullWidth ? ' gp-page--full' : ''}`}>
-            <div className="gp-page__icon" aria-hidden="true">📖</div>
             <h1 className="gp-title">Glossary</h1>
             <p className="gp-lead">
               What every entity and attribute means, where it comes from and how it is filled. {tables.length} entities, {attrs} attributes,{' '}
@@ -870,7 +846,7 @@ export default function GlossaryPage({
                       <tr key={t.id} className="gp-row--link" onClick={() => onNavigate({ id: t.id, column: null })}>
                         <td className="gp-cell--title">
                           <button type="button" className="gp-rowlink" onClick={(ev) => { ev.stopPropagation(); onNavigate({ id: t.id, column: null }); }}>
-                            {t.proposed ? '✦ ' : ''}{t.label ?? t.name}
+                            {t.label ?? t.name}
                           </button>
                         </td>
                         <td className="gp-cell--clip"><Shown field={e.entity.definition} kind="long" empty="—" /></td>
@@ -994,7 +970,6 @@ export default function GlossaryPage({
           <FullWidthToggle on={fullWidth} onChange={setFullWidth} />
         </div>
         <div className={`gp-page gp-page--wide gp-head${fullWidth ? ' gp-page--full' : ''}`}>
-          <div className="gp-page__icon" aria-hidden="true">{table.proposed ? '✦' : '▦'}</div>
           {(() => {
             // The title renames what it shows: the table (a proposed entity's) in the physical
             // view, the business name in the logical and conceptual views.
@@ -1021,7 +996,6 @@ export default function GlossaryPage({
 
           <div className="gp-props">
             <Property
-              icon="Aa"
               label="Table name"
               hint={table.proposed ? 'The entity’s name in its DDL. Renaming keeps its keys, links, glossary and notes.' : 'A table already in the schema keeps its name.'}
             >
@@ -1031,7 +1005,7 @@ export default function GlossaryPage({
                 onRename={(v) => onRename(table.id, v)}
               />
             </Property>
-            <Property icon="✎" label="Business name" hint="The entity’s name in the logical and conceptual views">
+            <Property label="Business name" hint="The entity’s name in the logical and conceptual views">
               <Editable
                 field={metaOf(table)?.name ? { value: metaOf(table).name, from: 'set' } : { value: entityName(table.name), from: 'inferred' }}
                 label="Business name"
@@ -1040,14 +1014,14 @@ export default function GlossaryPage({
               />
             </Property>
             {!table.external && (
-              <Property icon={ICON.status} label="Status" hint="Where the entity stands in review. It shows on the diagram and in the list on the left.">
+              <Property label="Status" hint="Where the entity stands in review. It shows on the diagram and in the list on the left.">
                 <StatusValue status={statusOf(metaOf(table))} readOnly={readOnly} onPick={(status) => onEntityChange(table.id, { status })} />
               </Property>
             )}
-            <Property icon={ICON.count} label="Attributes">
+            <Property label="Attributes">
               <div className="gp-value gp-value--readonly">{n}</div>
             </Property>
-            <Property icon={ICON.definition} label="Defined">
+            <Property label="Defined">
               <div className="gp-value gp-value--readonly">
                 <Progress entry={entry} /> <span className="muted small">{d} of {n} attributes</span>
               </div>
@@ -1067,7 +1041,7 @@ export default function GlossaryPage({
         <div className={`gp-page gp-page--wide gp-attrs${fullWidth ? ' gp-page--full' : ''}`}>
           <div className="gp-db__head">
             <h2 className="gp-db__title">Attributes</h2>
-            <span className="gp-db__view">▤ Table</span>
+            <span className="gp-db__view">Table</span>
             <span className="grow" />
             <ColumnMenu hidden={hiddenColumns} onChange={setHiddenColumns} />
             {attrSizing.sized && (
@@ -1103,13 +1077,11 @@ export default function GlossaryPage({
               </colgroup>
               <thead>
                 <tr>
-                  <th className="gp-col--title" data-col="title">
-                    <span className="gp-th-icon">Aa</span>Attribute
+                  <th className="gp-col--title" data-col="title">Attribute
                     <ResizeHandle sizing={attrSizing} col="title" label="Attribute" />
                   </th>
                   {columns.map((k) => (
                     <th key={k} data-col={k} className={WIDE.has(k) ? 'gp-col--wide' : undefined}>
-                      <span className="gp-th-icon">{columnIcon(k)}</span>
                       {columnLabel(k)}
                       <ResizeHandle sizing={attrSizing} col={k} label={columnLabel(k)} />
                     </th>
@@ -1130,7 +1102,7 @@ export default function GlossaryPage({
                           {c.fk && <span className="key fk">FK</span>}
                           {c.codeSet && <span className="key cs" title={`Values from the code set ${c.codeSet.name}`}>CS</span>}
                           <button type="button" className="gp-open" onClick={() => onNavigate({ id: table.id, column: c.name })} aria-label={`Open ${c.label ?? c.name}`}>
-                            ⤢ Open
+                            Open
                           </button>
                         </div>
                       </td>
