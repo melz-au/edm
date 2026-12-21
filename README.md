@@ -35,11 +35,17 @@ configuration.
 - **Three model levels**, switchable at any time:
   - **Physical:** tables, columns and database types exactly as stored.
   - **Logical:** business names (`order_items` → *Order Item*, `customer_id`
-    → *Customer ID*), generic data types (*Integer*, *Text*, *Timestamp* and
-    so on), keys and cardinality.
+    → *Customer ID*), keys and cardinality. Data types are physical, so the
+    logical view leaves them out, on the diagram and in the details panel
+    (hover an attribute for its column name). The details panel shows the
+    attributes, keys, foreign keys and code sets, and leaves out what belongs
+    to the physical model: the table's full name, DDL, derived columns,
+    packages, sample data, profiling, data quality and star schema.
   - **Conceptual:** entities and relationships only. Pure junction tables
     (whose primary key is made up of foreign keys to exactly two other tables)
-    collapse into many-to-many relationships.
+    collapse into many-to-many relationships. The details panel keeps the
+    entity's status, description, owner, tags, group and relationships, and
+    leaves out attributes and code sets as well.
 
   **Each level can have its own layout.** The physical layout is the base.
   The logical and conceptual views use it until you arrange tables in them:
@@ -75,8 +81,8 @@ configuration.
 - **Esc** closes one thing at a time, the most recently opened: a dialog, the
   line or group editor, the right-click menu, then a lineage focus.
 - A table's details panel has a search box above its columns (attributes in
-  the logical view) that filters them by name, business name, data type or
-  comment.
+  the logical view) that filters them by name, business name, data type (in
+  the physical view) or comment.
 - **Edit data types and keys in the columns list** (physical view). Click a
   column's data type to pick another from the platform's types (the same picker
   as the glossary). Click **PK** to put a column in the primary key or take it

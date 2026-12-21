@@ -121,7 +121,7 @@ function TableNode({ data }) {
         <div
           key={c.name}
           className={`table-node__row${highlightColumns?.has(c.name) ? ' highlight' : ''}`}
-          title={[derived?.[c.name] && `Derived: ${derived[c.name].rule}`, c.comment, level !== 'physical' && `${c.name}: ${c.type}`].filter(Boolean).join('\n') || undefined}
+          title={[derived?.[c.name] && `Derived: ${derived[c.name].rule}`, c.comment, level !== 'physical' && c.name !== (c.label ?? c.name) && `Column ${c.name}`].filter(Boolean).join('\n') || undefined}
         >
           <Handle type="source" position={Position.Left} id={`${c.name}-in`} className="erd-handle" />
           <span className="table-node__keys">
@@ -155,7 +155,8 @@ function TableNode({ data }) {
             {categorical?.has(c.name) && !pii?.has(c.name) && <span className="key cat" title="Categorical field">CAT</span>}
           </span>
           <span className={`table-node__col${c.nullable ? '' : ' required'}${derived?.[c.name] ? ' derived' : ''}`}>{c.label ?? c.name}</span>
-          <span className={`table-node__type${c.sourceType !== undefined ? ' edited' : ''}`} title={c.sourceType !== undefined ? `Changed in this data model; the source says ${c.sourceType}` : undefined}>{c.displayType ?? c.type}</span>
+          {/* Data types are physical: the logical view leaves them out. */}
+          {level === 'physical' && <span className={`table-node__type${c.sourceType !== undefined ? ' edited' : ''}`} title={c.sourceType !== undefined ? `Changed in this data model; the source says ${c.sourceType}` : undefined}>{c.displayType ?? c.type}</span>}
           <Handle type="source" position={Position.Right} id={`${c.name}-out`} className="erd-handle" />
         </div>
       ))}
