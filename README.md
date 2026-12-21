@@ -27,8 +27,7 @@ configuration.
   and several table orders. It keeps the one with the fewest crossing lines,
   then the fewest lines running over other tables, then the shortest lines.
   Tables in a group are kept together, so no other table lands inside the
-  group's box. Lineage lines count too while they are shown. A notice reports
-  the crossings before and after, with **Undo**. In a saved model the new
+  group's box. Lineage lines count too while they are shown. In a saved model the new
   arrangement is saved like any move.
 - Hover or select a table to highlight its relationships. The details panel lists
   its columns, the tables it references and the tables that reference it.
@@ -247,8 +246,8 @@ You can design new tables on top of a schema's ERD and save the result as a
 
    The search tries layered and grid arrangements, then swaps tables to
    improve on them. It takes up to about a second and a half for a large
-   group. A notice reports the line crossings before and after, with
-   **Undo**. If nothing better is found, the group is left as it is.
+   group. If nothing better is found, the group is left as it is, and a
+   notice says so.
 6. **Leave tables out.** Right-click an existing table, or open its details
    panel, and choose **Remove from model** to leave it out of this data model,
    along with its relationships. Only the model changes: the table and its data
