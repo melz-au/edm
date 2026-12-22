@@ -25,6 +25,11 @@
 //     star: { [tableId]: { role, scd, surrogate, business, grain, identity } },
 //     excluded: [tableId],   source tables of this schema left out of the model
 //     included: [tableId],   source tables from other schemas added to it
+//     dropped: [{ id, name, kind, ... }]   what was removed from the model and
+//              can be restored: kind 'included' is a table from another schema,
+//              kind 'proposed' a proposed entity, kept with its definition,
+//              meta, code sets, derivations, glossary entry and position
+//              (source tables of this schema are listed through `excluded`)
 //     meta: { [tableId]: { name, description, owner, tags: [], notes, status } },  status: see entityStatus.js
 //              name is a proposed business name for the logical and conceptual views
 //     anchors: { [relationshipId]: { source?, target? } }   connection points
@@ -58,7 +63,7 @@ const TYPE = /^[A-Za-z][A-Za-z0-9_ ]*(\([0-9, ]+\))?(\[\])?$/;
 export const LIMITS = {
   tables: 2000, columns: 300, comment: 1000, type: 300, relationships: 5000, phrase: 100,
   included: 2000, description: 2000, notes: 5000, owner: 200, tags: 20, tag: 40, name: 100, groups: 500,
-  packages: 200, packageSource: 500_000, rule: 2000, ruleSources: 20,
+  packages: 200, packageSource: 500_000, rule: 2000, ruleSources: 20, dropped: 500,
   // Per-table settings (cardinality, star roles, notes, anchors, derivations, tables left out).
   perTable: 10_000,
 };
@@ -89,7 +94,7 @@ export function cardinalityText(fromEnd, toEnd) {
 
 export const emptyProposal = () => ({
   tables: [], positions: {}, levelPositions: {}, relationships: [], cardinality: {}, star: {}, excluded: [], included: [], meta: {}, anchors: {},
-  groups: [], packages: [], derivations: {}, glossary: {},
+  groups: [], packages: [], derivations: {}, glossary: {}, dropped: [],
 });
 
 export const GROUP_COLORS = ['slate', 'blue', 'green', 'amber', 'rose', 'violet'];
@@ -332,7 +337,107 @@ export function validateProposal(content) {
     }
   }
   const glossary = cleanGlossary(content.glossary);
-  return { tables: out, positions, levelPositions, relationships, foreignKeys, columnEdits, codeSets, cardinality, star, excluded, included, meta, anchors, groups, packages, derivations, glossary };
+  const dropped = cleanDropped(content.dropped);
+  return { tables: out, positions, levelPositions, relationships, foreignKeys, columnEdits, codeSets, cardinality, star, excluded, included, meta, anchors, groups, packages, derivations, glossary, dropped };
+}
+
+// The removed-and-restorable list. An entry that doesn't validate is left out
+// rather than failing the whole model: it only matters if someone restores it.
+function cleanDropped(raw) {
+  const out = [];
+  const seen = new Set();
+  for (const d of (Array.isArray(raw) ? raw : []).slice(-LIMITS.dropped)) {
+    const id = str(d?.id);
+    if (!id || id.length > 300 || seen.has(id)) continue;
+    if (d.kind === 'included') {
+      seen.add(id);
+      out.push({ id, name: str(d.name).slice(0, 300) || id.split('.').pop(), kind: 'included' });
+    } else if (d.kind === 'proposed') {
+      try {
+        const v = validateProposal({
+          tables: [d.entity],
+          meta: d.meta ? { [id]: d.meta } : {},
+          codeSets: d.codeSets ? { [id]: d.codeSets } : {},
+          derivations: d.derivations ? { [id]: d.derivations } : {},
+          glossary: d.glossary ? { [id]: d.glossary } : {},
+          positions: d.position ? { [id]: d.position } : {},
+        });
+        const entity = v.tables[0];
+        if (!entity) continue;
+        seen.add(id);
+        out.push(JSON.parse(JSON.stringify({
+          id, name: entity.name, kind: 'proposed', entity,
+          meta: v.meta[id], codeSets: v.codeSets[id], derivations: v.derivations[id], glossary: v.glossary[id], position: v.positions[id],
+        })));
+      } catch {
+        // skip an entry that no longer validates
+      }
+    }
+  }
+  return out;
+}
+
+/** Removes a table from another schema from the model, listing it under "Removed from model". */
+export function dropOtherTable(proposal, id, name, position = null) {
+  const dropped = (proposal.dropped ?? []).filter((d) => d.id !== id);
+  return {
+    ...removeOtherTable(proposal, id),
+    ...(position && { positions: { ...proposal.positions, [id]: { ...position } } }),
+    dropped: [...dropped, { id, name, kind: 'included' }].slice(-LIMITS.dropped),
+  };
+}
+
+/**
+ * Removes a proposed entity from the model (see removeEntity), keeping its
+ * definition under "Removed from model" so it can be restored. References to it
+ * from other entities are removed and don't come back.
+ */
+export function dropEntity(proposal, scope, name, position = null) {
+  const id = proposedTableId(scope, name);
+  const entity = proposal.tables.find((t) => t.name === name);
+  const next = removeEntity(proposal, scope, name);
+  if (!entity) return next;
+  const entry = JSON.parse(JSON.stringify({
+    id, name, kind: 'proposed', entity,
+    meta: proposal.meta?.[id], codeSets: proposal.codeSets?.[id], derivations: proposal.derivations?.[id],
+    glossary: proposal.glossary?.[id], position: position ?? proposal.positions?.[id],
+  }));
+  return { ...next, dropped: [...(proposal.dropped ?? []).filter((d) => d.id !== id), entry].slice(-LIMITS.dropped) };
+}
+
+/**
+ * Brings back entries of `dropped` by id. Returns { proposal, skipped } where
+ * skipped names proposed entities not restored because another entity has
+ * taken their name since.
+ */
+export function restoreDropped(proposal, ids) {
+  const back = new Set([ids].flat());
+  let next = proposal;
+  const skipped = [];
+  const kept = [];
+  for (const d of proposal.dropped ?? []) {
+    if (!back.has(d.id)) {
+      kept.push(d);
+      continue;
+    }
+    if (d.kind === 'included') {
+      next = addOtherTable(next, d.id);
+    } else if (d.kind === 'proposed') {
+      if (next.tables.some((t) => t.name.toLowerCase() === d.name.toLowerCase())) {
+        skipped.push(d.name);
+        kept.push(d);
+        continue;
+      }
+      const put = (key, value) => (value ? { [key]: { ...(next[key] ?? {}), [d.id]: value } } : {});
+      next = {
+        ...next,
+        tables: [...next.tables, d.entity],
+        ...put('meta', d.meta), ...put('codeSets', d.codeSets), ...put('derivations', d.derivations),
+        ...put('glossary', d.glossary), ...put('positions', d.position),
+      };
+    }
+  }
+  return { proposal: { ...next, dropped: kept }, skipped };
 }
 
 /** Model levels that can have a layout of their own (physical's is `positions`). */
@@ -1094,6 +1199,7 @@ export function retargetContent(content, fromScope, toScope) {
     star: moveKeys(content.star),
     excluded: (content.excluded ?? []).map(move),
     included: (content.included ?? []).map(move),
+    dropped: (content.dropped ?? []).map((d) => ({ ...d, id: move(d.id) })),
     meta: moveKeys(content.meta),
     glossary: moveKeys(content.glossary),
     anchors: moveKeys(content.anchors),
