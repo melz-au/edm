@@ -91,6 +91,8 @@ export function forSave(content, saved) {
 const clock = (t) => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 // How long auto-save waits after the last edit.
 const AUTOSAVE_DELAY = 2000;
+// Waits before each retry of an auto-save the gateway refused (about 2 minutes in all).
+const AUTOSAVE_RETRIES = [5000, 15000, 30000, 60000];
 
 function SaveAsDialog({
   initial,
@@ -224,9 +226,14 @@ function ModelPanel({
   // Auto-save: when the last one ran, and why it stopped (e.g. someone else saved).
   const [autoSavedAt, setAutoSavedAt] = useState(null);
   const [autoBlocked, setAutoBlocked] = useState(null);
+  // Failed auto-saves in a row that may pass on retry (gateway 502/503/504 or
+  // a network error, e.g. while the app restarts). Retried with a growing delay
+  // before auto-save stops and asks.
+  const [autoRetry, setAutoRetry] = useState(0);
   useEffect(() => {
     setAutoSavedAt(null);
     setAutoBlocked(null);
+    setAutoRetry(0);
   }, [saved?.id]);
 
   // An import message belongs to the schema it was made in.
@@ -246,10 +253,12 @@ function ModelPanel({
         autosave: auto,
       });
       onSaved(row, { auto, content });
+      setAutoRetry(0);
       if (auto) setAutoSavedAt(Date.now());
       else setAutoBlocked(null);
     } catch (err) {
-      if (auto) setAutoBlocked(err.message);
+      if (auto && err.transient && autoRetry < AUTOSAVE_RETRIES.length) setAutoRetry((n) => n + 1);
+      else if (auto) setAutoBlocked(err.message);
       else setError(err.message);
     } finally {
       setBusy(false);
@@ -259,10 +268,11 @@ function ModelPanel({
   // Saves a saved model a moment after the edits stop.
   useEffect(() => {
     if (!canSave || !saved || !dirty || busy || paused || autoBlocked) return;
-    const timer = setTimeout(() => save({ auto: true }), AUTOSAVE_DELAY);
+    const delay = autoRetry ? AUTOSAVE_RETRIES[autoRetry - 1] : AUTOSAVE_DELAY;
+    const timer = setTimeout(() => save({ auto: true }), delay);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canSave, saved?.id, saved?.version, dirty, revision, busy, paused, autoBlocked]);
+  }, [canSave, saved?.id, saved?.version, dirty, revision, busy, paused, autoBlocked, autoRetry]);
 
   const saveAs = async ({ name, description }) => {
     const row = await api.createModel({ name, description, source, scope, content: getContent() });
@@ -370,10 +380,13 @@ function ModelPanel({
           Not saved yet: use <strong>Actions → Save as…</strong> to keep it. After that, every change saves automatically.
         </div>
       )}
+      {autoRetry > 0 && !autoBlocked && dirty && (
+        <div className="small muted">Couldn't reach the app; retrying auto-save ({autoRetry} of {AUTOSAVE_RETRIES.length})…</div>
+      )}
       {autoBlocked && (
         <div className="error inline">
           Auto-save stopped: {autoBlocked}{' '}
-          <button className="link" onClick={() => setAutoBlocked(null)}>Try again</button>
+          <button className="link" onClick={() => { setAutoRetry(0); setAutoBlocked(null); }}>Try again</button>
         </div>
       )}
       {packages.length > 0 && (
