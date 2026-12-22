@@ -36,7 +36,15 @@ function getPool() {
       application_name: process.env.PGAPPNAME ?? 'edm-erd',
       max: 4,
       idleTimeoutMillis: 30_000,
+      // Fail instead of hanging: the Databricks Apps gateway answers 502 when a
+      // request outlives its timeout, which hides the real cause.
+      connectionTimeoutMillis: 15_000,
+      query_timeout: 45_000,
     });
+    // An idle connection that Lakebase closes (token expiry, restart, network)
+    // is reported here. Without a listener Node treats it as unhandled and the
+    // whole app crashes; the pool drops the client and opens a new one later.
+    pool.on('error', (err) => console.error('[lakebase] idle connection error:', err.message));
   }
   return pool;
 }
@@ -216,16 +224,21 @@ export async function query(sql, params = []) {
 /** Runs `fn(client)` inside a transaction. */
 export async function transaction(fn) {
   const client = await getPool().connect();
+  let broken = null;
   try {
     await client.query('BEGIN');
+    // A row locked by a stuck session fails the save quickly with a clear error.
+    await client.query(`SET LOCAL lock_timeout = '10s'`);
     const result = await fn(client);
     await client.query('COMMIT');
     return result;
   } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
+    // If even ROLLBACK fails the connection is unusable: drop it from the pool.
+    await client.query('ROLLBACK').catch((e) => { broken = e; });
+    if (err.code === '55P03') throw Object.assign(new Error('The model is locked by another save that has not finished. Try again in a moment.'), { status: 409 });
     throw err;
   } finally {
-    client.release();
+    client.release(broken ?? undefined);
   }
 }
 

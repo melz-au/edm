@@ -553,5 +553,8 @@ const shutdown = async () => {
   await lakebase.close().catch(() => {});
   process.exit(0);
 };
+// Log instead of crashing on a stray rejected promise: a crash restarts the app
+// and every request in the meantime gets a 502 from the Databricks gateway.
+process.on('unhandledRejection', (err) => console.error('[unhandledRejection]', err));
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);

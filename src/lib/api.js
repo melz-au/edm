@@ -2,13 +2,22 @@ async function request(method, path, params = {}, body) {
   const qs = new URLSearchParams(
     Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ''),
   ).toString();
-  const res = await fetch(`./api/${path}${qs ? `?${qs}` : ''}`, {
-    method,
-    headers: body ? { 'Content-Type': 'application/json' } : undefined,
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  let res;
+  try {
+    res = await fetch(`./api/${path}${qs ? `?${qs}` : ''}`, {
+      method,
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw Object.assign(new Error("couldn't reach the app (network error)"), { transient: true });
+  }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  if (!res.ok) {
+    const gateway = [502, 503, 504].includes(res.status) && !data.error;
+    const msg = data.error || (gateway ? `the app didn't respond (${res.status}); it may be restarting` : `Request failed (${res.status})`);
+    throw Object.assign(new Error(msg), { status: res.status, transient: gateway });
+  }
   return data;
 }
 
