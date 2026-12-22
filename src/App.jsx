@@ -53,7 +53,9 @@ import {
   freeSpot,
   addIncludedTables,
   addOtherTable,
-  removeOtherTable,
+  dropOtherTable,
+  dropEntity,
+  restoreDropped,
   setMeta,
   addGroup,
   updateGroup,
@@ -759,7 +761,11 @@ export default function App() {
   };
   // Removed tables keep their last position, so they come back where they were.
   const removedPositions = () =>
-    Object.fromEntries((proposal.excluded ?? []).filter((id) => proposal.positions?.[id]).map((id) => [id, proposal.positions[id]]));
+    Object.fromEntries(
+      [...(proposal.excluded ?? []), ...(proposal.dropped ?? []).filter((d) => d.kind === 'included').map((d) => d.id)]
+        .filter((id) => proposal.positions?.[id])
+        .map((id) => [id, proposal.positions[id]]),
+    );
   const modelContent = () => ({
     tables: proposal.tables,
     ...savedLayouts(),
@@ -774,6 +780,10 @@ export default function App() {
     relationships: proposal.relationships ?? [],
     cardinality: proposal.cardinality ?? {},
     star: proposal.star ?? {},
+    foreignKeys: proposal.foreignKeys ?? [],
+    columnEdits: proposal.columnEdits ?? {},
+    codeSets: proposal.codeSets ?? {},
+    dropped: proposal.dropped ?? [],
   });
 
   // Changes the proposed entities while keeping the diagram where it is.
@@ -941,7 +951,8 @@ export default function App() {
     if (!window.confirm(`Remove the proposed entity ${table.name} from the model?${also}`)) return;
     setSelectedId(null);
     setEditing(null);
-    editProposal(removeEntity(proposal, scope, table.name));
+    editProposal(dropEntity(proposal, scope, table.name, rf.getNode(table.id)?.position));
+    setNotice(`Removed ${table.name} from the data model. Restore it from "Removed from model" in the sidebar.`);
   };
 
   // Leaves a source table out of this data model. The table and its data are not changed.
@@ -950,23 +961,30 @@ export default function App() {
     setSelectedId(null);
     setHoveredId(null);
     if (table.included) {
-      editProposal(removeOtherTable(proposal, table.id));
-      setNotice(`Removed ${table.label ?? table.name} (from ${table.home}) from the data model. The table and its data are unchanged.`);
+      editProposal(dropOtherTable(proposal, table.id, table.name, position));
+      setNotice(`Removed ${table.label ?? table.name} (from ${table.home}) from the data model. The table and its data are unchanged; restore it from "Removed from model" in the sidebar.`);
       return;
     }
     editProposal(excludeTable({ ...proposal, positions: { ...proposal.positions, ...(position && { [table.id]: { ...position } }) } }, table.id));
     setNotice(`Removed ${table.label ?? table.name} from the data model. The table and its data are unchanged; restore it from "Removed from model" in the sidebar.`);
   };
 
-  // Filter for the "Removed from model" list.
+  // The "Removed from model" list: this schema's source tables left out, then
+  // tables from other schemas and proposed entities that were removed.
   const [removedQuery, setRemovedQuery] = useState('');
-  const removedShown = (merged.removed ?? []).filter((t) => t.name.toLowerCase().includes(removedQuery.trim().toLowerCase()));
+  const removedAll = [
+    ...(merged.removed ?? []).map((t) => ({ ...t, kind: 'source' })),
+    ...(proposal.dropped ?? []).filter((d) => !(merged.removed ?? []).some((t) => t.id === d.id)),
+  ];
+  const removedShown = removedAll.filter((t) => t.name.toLowerCase().includes(removedQuery.trim().toLowerCase()));
 
   const restoreToModel = (ids) => {
     const back = [ids].flat();
     const positions = Object.fromEntries(back.filter((id) => proposal.positions?.[id]).map((id) => [id, proposal.positions[id]]));
-    editProposal(includeTable(proposal, back), { ...currentPositions(), ...positions });
-    setNotice(null);
+    const { proposal: next, skipped } = restoreDropped(includeTable(proposal, back), back);
+    for (const d of proposal.dropped ?? []) if (back.includes(d.id) && d.position && !skipped.includes(d.name)) positions[d.id] = d.position;
+    editProposal(next, { ...currentPositions(), ...positions });
+    setNotice(skipped.length ? `Not restored: another entity is now called ${skipped.join(', ')}. Rename it first.` : null);
   };
 
   // Adds a table from the schema being browsed to the data model on the canvas.
@@ -977,7 +995,9 @@ export default function App() {
     const box = canvasRef.current.getBoundingClientRect();
     const centre = rf.screenToFlowPosition({ x: box.left + box.width / 2, y: box.top + box.height / 2 });
     const spot = freeSpot(rects, { x: centre.x - size.width / 2, y: centre.y - size.height / 2 }, size, { gap: 16, step: 20 });
-    editProposal(addOtherTable(proposal, table.id), { ...currentPositions(), [table.id]: spot });
+    // Adding it again takes it off the "Removed from model" list.
+    const added = addOtherTable(proposal, table.id);
+    editProposal({ ...added, dropped: (added.dropped ?? []).filter((d) => d.id !== table.id) }, { ...currentPositions(), [table.id]: spot });
     setSelectedId(table.id);
   };
 
@@ -1185,13 +1205,13 @@ export default function App() {
     const positions = currentPositions();
     let next = proposal;
     for (const t of tables) {
-      if (t.proposed) next = removeEntity(next, scope, t.name);
-      else if (t.included) next = removeOtherTable(next, t.id);
+      if (t.proposed) next = dropEntity(next, scope, t.name, positions[t.id]);
+      else if (t.included) next = dropOtherTable(next, t.id, t.name, positions[t.id]);
       else next = excludeTable({ ...next, positions: { ...next.positions, [t.id]: positions[t.id] } }, t.id);
     }
     clearSelection();
     editProposal(next);
-    setNotice(`Removed ${tables.length} tables from the data model.${tables.some((t) => !t.proposed && !t.included) ? ' Restore them from "Removed from model" in the sidebar.' : ''}`);
+    setNotice(`Removed ${tables.length} tables from the data model. Restore them from "Removed from model" in the sidebar.`);
   };
 
   // Groups: dragging a group's header moves its tables by the same amount.
@@ -2018,12 +2038,12 @@ export default function App() {
               </button>
             </div>
           )}
-          {merged.removed.length > 0 && (
+          {removedAll.length > 0 && (
             <details className="removed-tables small">
               <summary>
-                Removed from model ({merged.removed.length})
+                Removed from model ({removedAll.length})
               </summary>
-              <p className="muted">Left out of this data model only; the tables and their data are unchanged.</p>
+              <p className="muted">Left out of this data model only; source tables and their data are unchanged.</p>
               <input
                 type="search"
                 placeholder="Search removed tables…"
@@ -2035,14 +2055,18 @@ export default function App() {
                 {!removedShown.length && <li className="muted">No removed tables match "{removedQuery.trim()}".</li>}
                 {removedShown.map((t) => (
                   <li key={t.id}>
-                    <span>{t.name}</span>
+                    <span title={t.kind === 'proposed' ? 'Proposed entity' : t.id}>
+                      {t.name}
+                      {t.kind === 'included' && <span className="muted"> · {t.id.split('.').slice(0, -1).join('.')}</span>}
+                      {t.kind === 'proposed' && <span className="muted"> · proposed</span>}
+                    </span>
                     <button className="link" onClick={() => restoreToModel(t.id)}>Restore</button>
                   </li>
                 ))}
               </ul>
               {removedShown.length > 1 && (
                 <button className="link" onClick={() => restoreToModel(removedShown.map((t) => t.id))}>
-                  {removedShown.length === merged.removed.length ? 'Restore all' : `Restore these ${removedShown.length}`}
+                  {removedShown.length === removedAll.length ? 'Restore all' : `Restore these ${removedShown.length}`}
                 </button>
               )}
             </details>
@@ -2312,7 +2336,7 @@ export default function App() {
               <strong>Import JSON</strong> in the <strong>Actions</strong> menu.
             </div>
           )}
-          {!loading && view && view.tables.length === 0 && source !== 'blank' && !merged.removed.length && (
+          {!loading && view && view.tables.length === 0 && source !== 'blank' && !removedAll.length && (
             <div className="overlay">
               No tables found in this schema.
               {source === 'uc' && (

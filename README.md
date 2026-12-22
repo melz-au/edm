@@ -260,8 +260,11 @@ You can design new tables on top of a schema's ERD and save the result as a
    are not touched. Removed tables are listed under **Removed from model** in
    the sidebar (with a search box; **Restore these** brings back just the
    matches), where **Restore** puts them back with their position, star
-   schema settings and drawn relationships. (A proposed entity's **Remove from
-   model** deletes the proposal itself.)
+   schema settings and drawn relationships. Tables added from other schemas
+   and proposed entities are listed there too when removed. A proposed entity
+   comes back with its columns, description, owner, tags, code sets, derived
+   columns and glossary entry. References to it from other entities are
+   removed with it and don't come back.
 7. **Entity status.** Every entity carries a status badge in its header:
    **In Draft** (the default), **In Review**, **Approved** or **To be
    Removed**. Change it with the **Status** buttons at the top of the details

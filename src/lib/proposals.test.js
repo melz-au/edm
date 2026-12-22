@@ -32,6 +32,9 @@ import {
   placeNodes,
   referenceTargets,
   removeEntity,
+  dropEntity,
+  dropOtherTable,
+  restoreDropped,
   scopeName,
   upsertEntity,
   validateProposal,
@@ -722,4 +725,49 @@ test('code sets linked to attributes: cleaned, applied, and kept in step with re
   q = re(q, 's', 's.lead', 'prospect');
   assert.deepEqual(q.codeSets, { 's.prospect': { stage_code: { id: 2, name: 'Lead stage' } } });
   assert.deepEqual(removeEntity(q, 's', 'prospect').codeSets, {});
+});
+
+test('dropEntity lists a removed proposed entity and restoreDropped brings it back', () => {
+  const entity = { name: 'request', comment: null, columns: [{ name: 'id', type: 'bigint', nullable: false, pk: true, comment: null }] };
+  let p = validateProposal({ tables: [entity], meta: { 'maximo.request': { owner: 'Ops', tags: [] } }, positions: { 'maximo.request': { x: 5, y: 6 } } });
+  p = dropEntity(p, 'maximo', 'request', { x: 10, y: 20 });
+  assert.equal(p.tables.length, 0);
+  assert.equal(p.meta['maximo.request'], undefined);
+  assert.deepEqual(p.dropped.map((d) => [d.id, d.kind]), [['maximo.request', 'proposed']]);
+  // survives a save and reload
+  p = validateProposal(JSON.parse(JSON.stringify(p)));
+  assert.equal(p.dropped[0].entity.columns[0].name, 'id');
+  assert.deepEqual(p.dropped[0].position, { x: 10, y: 20 });
+  const { proposal: back, skipped } = restoreDropped(p, 'maximo.request');
+  assert.deepEqual(skipped, []);
+  assert.equal(back.tables[0].name, 'request');
+  assert.equal(back.meta['maximo.request'].owner, 'Ops');
+  assert.deepEqual(back.dropped, []);
+});
+
+test('restoreDropped skips a proposed entity whose name has been taken', () => {
+  const entity = { name: 'request', columns: [{ name: 'id', type: 'bigint', pk: true }] };
+  let p = dropEntity(validateProposal({ tables: [entity] }), 'maximo', 'request');
+  p = { ...p, tables: [validateProposal({ tables: [entity] }).tables[0]] };
+  const { proposal: back, skipped } = restoreDropped(p, 'maximo.request');
+  assert.deepEqual(skipped, ['request']);
+  assert.equal(back.tables.length, 1);
+  assert.equal(back.dropped.length, 1);
+});
+
+test('dropOtherTable lists a removed table from another schema; restoring includes it again', () => {
+  let p = validateProposal({ tables: [], included: ['main.hr.staff', 'main.hr.roles'] });
+  p = dropOtherTable(p, 'main.hr.staff', 'staff', { x: 1, y: 2 });
+  assert.deepEqual(p.included, ['main.hr.roles']);
+  assert.deepEqual(p.positions['main.hr.staff'], { x: 1, y: 2 });
+  p = validateProposal(JSON.parse(JSON.stringify(p)));
+  assert.deepEqual(p.dropped, [{ id: 'main.hr.staff', name: 'staff', kind: 'included' }]);
+  const { proposal: back } = restoreDropped(p, ['main.hr.staff']);
+  assert.deepEqual(back.included, ['main.hr.roles', 'main.hr.staff']);
+  assert.deepEqual(back.dropped, []);
+});
+
+test('validateProposal leaves out dropped entries that do not validate', () => {
+  const p = validateProposal({ tables: [], dropped: [{ id: 'x.bad', kind: 'proposed', entity: { name: '1bad', columns: [] } }, { kind: 'included' }, { id: 'a.b.c', kind: 'other' }] });
+  assert.deepEqual(p.dropped, []);
 });
