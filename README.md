@@ -157,7 +157,14 @@ You can design new tables on top of a schema's ERD and save the result as a
      `STRING`/`BIGINT` for Unity Catalog and `text`/`bigint` for Lakebase.
    - **The reference line:** what the column points at. That can be the key of
      an existing table, another proposed entity, or the entity itself (e.g.
-     `parent_id`). Picking one fills in the column's name and type.
+     `parent_id`). Picking one fills in the column's name and type. When
+     Unity Catalog is connected, **Unity Catalog table…** picks a catalog,
+     schema, table and column from anywhere in Unity Catalog, so one entity can
+     reference tables from several schemas. On **Done**, a referenced table
+     that isn't on the diagram yet is added to the model, drawn with its
+     relationship. This works in Unity Catalog, Lakebase and blank models. In
+     Lakebase DDL the foreign key is written as a comment, since Postgres can't
+     reference a Unity Catalog table.
    - **The column buttons:** ✎ adds a column description, ↑ ↓ reorder the
      column, and × removes it.
    - **+ Add column**, or **Enter** in a column name, adds the next column.

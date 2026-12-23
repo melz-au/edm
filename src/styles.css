@@ -632,6 +632,18 @@ input.invalid { border-color: #f04438 !important; background: #fffbfa; }
 .edit-col .col-type.invalid { border-color: #d92d20; background: #fef3f2; }
 .edit-col .col-ref { flex: 1; color: var(--muted); }
 .edit-col .col-ref.set { color: var(--fk); }
+.uc-ref-picker {
+  margin: 4px 0 2px 34px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--fk);
+  border-radius: 4px;
+  background: var(--panel);
+}
+.uc-ref-picker__label { display: block; margin-bottom: 4px; font-size: 11px; color: var(--muted); }
+.uc-ref-picker__row { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-bottom: 4px; }
+.uc-ref-picker__row select { min-width: 0; width: 100%; }
+.uc-ref-picker .edit-error { margin: 0 0 4px; }
 .edit-col .col-desc { display: block; width: calc(100% - 34px); margin: 3px 0 0 34px; color: var(--muted); }
 .key-toggle {
   flex: none;

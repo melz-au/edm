@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateDdl } from './ddl.js';
-import { applyProposals, validateProposal } from './proposals.js';
+import { addIncludedTables, applyProposals, validateProposal } from './proposals.js';
 
 const existing = (catalog, schema) => ({
   tables: [
@@ -143,4 +143,22 @@ test('types and primary keys changed on existing tables are altered in the DDL',
   const pg = generateDdl(applyProposals(existing(null, 'maximo'), { source: 'lakebase', scope: 'maximo', proposal: validateProposal({ columnEdits: { 'maximo.asset': { siteid: { type: 'varchar(20)' } } } }) }).model, { source: 'lakebase' });
   assert.match(pg, /ALTER TABLE "maximo"\."asset" ALTER COLUMN "siteid" TYPE varchar\(20\) USING "siteid"::varchar\(20\); -- was text/);
   assert.match(generateDdl(model, { source: 'uc', only: [] }), /No proposed entities/);
+});
+
+test('a proposed entity referencing a Unity Catalog table from another schema', () => {
+  const other = { tables: [{ id: 'finance.gl.account', name: 'account', catalog: 'finance', schema: 'gl', columns: [{ name: 'account_id', type: 'BIGINT', pk: true }] }], relationships: [] };
+  const p = validateProposal({
+    tables: [{ name: 'budget', columns: [{ name: 'budget_id', type: 'BIGINT', pk: true }, { name: 'account_id', type: 'BIGINT', references: { table: 'finance.gl.account', column: 'account_id' } }] }],
+    included: ['finance.gl.account'],
+  });
+  const withOther = addIncludedTables({ tables: [], relationships: [] }, p.included, new Map([['finance.gl', other]])).model;
+  const { model, broken } = applyProposals(withOther, { source: 'blank', scope: 'blank', proposal: p });
+  assert.deepEqual(broken, []);
+  assert.ok(model.relationships.some((r) => r.from.table === 'blank.budget' && r.to.table === 'finance.gl.account'));
+  const sql = generateDdl(model, { source: 'uc' });
+  assert.match(sql, /REFERENCES `finance`\.`gl`\.`account` \(`account_id`\)/);
+  // Postgres can't reference a Unity Catalog table.
+  const pg = generateDdl(applyProposals(withOther, { source: 'lakebase', scope: 'maximo', proposal: p }).model, { source: 'lakebase' });
+  assert.match(pg, /-- budget\.account_id → finance\.gl\.account\.account_id: a Unity Catalog table/);
+  assert.doesNotMatch(pg, /REFERENCES "finance"/);
 });

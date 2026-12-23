@@ -490,22 +490,28 @@ export default function App() {
 
   // Other schemas the data model has tables from.
   const included = proposal.included ?? [];
+  // A catalog.schema scope is in Unity Catalog, whatever the model's own source
+  // (a proposed entity can reference Unity Catalog tables from any schema); a
+  // bare schema is in Lakebase.
+  const ucOn = Boolean(config?.sources?.uc?.available);
   useEffect(() => {
-    if (!source || source === 'demo' || source === 'blank') return;
+    if (!source || source === 'demo') return;
+    const originOf = (s) => (s.includes('.') ? (ucOn ? 'uc' : null) : source === 'lakebase' ? 'lakebase' : null);
     const needed = [...new Set(included.map(tableScope))].filter(
-      (s) => s !== scope && !others.has(s) && !loadingOthers.current.has(s),
+      (s) => s !== scope && originOf(s) && !others.has(s) && !loadingOthers.current.has(s),
     );
     for (const s of needed) {
       loadingOthers.current.add(s);
-      const [cat, sch] = source === 'uc' ? [s.slice(0, s.indexOf('.')), s.slice(s.indexOf('.') + 1)] : [null, s];
-      loadErd(source, cat, sch, infer)
+      const origin = originOf(s);
+      const [cat, sch] = origin === 'uc' ? [s.slice(0, s.indexOf('.')), s.slice(s.indexOf('.') + 1)] : [null, s];
+      loadErd(origin, cat, sch, infer)
         .catch((err) => ({ tables: [], relationships: [], error: err.message }))
         .then((m) => {
           loadingOthers.current.delete(s);
           setOthers((prev) => new Map(prev).set(s, m));
         });
     }
-  }, [included, source, scope, infer, others]);
+  }, [included, source, scope, infer, others, ucOn]);
 
   // Load the ERD once the scope is fully chosen.
   useEffect(() => {
@@ -1491,6 +1497,7 @@ export default function App() {
           proposal,
           entity: editedEntity,
           isNew: editing.isNew,
+          ucAvailable: ucOn,
           onSave: saveEntity,
           onCancel: cancelEditing,
         },

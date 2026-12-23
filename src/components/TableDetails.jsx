@@ -440,7 +440,7 @@ export default function TableDetails({
 
       {physical && derivations && (
         <DerivationSection
-          key={table.id}
+          key={`derived-${table.id}`}
           table={table}
           derivations={derivations}
           tableLabel={label}
@@ -453,7 +453,7 @@ export default function TableDetails({
 
       {!conceptual && onLinkCodeSet && (
         <CodeSetSection
-          key={table.id}
+          key={`codes-${table.id}`}
           table={table}
           sets={codeSets}
           sourceLinks={linked}
