@@ -189,6 +189,10 @@ You can design new tables on top of a schema's ERD and save the result as a
    **Drag either end of a line** to another connection point to pin it there
    (it stays when the tables move). A drawn relationship can also be dropped
    on another table; one that comes from the keys stays between its tables.
+   Ends snap to the fixed connection points (the middle of the top and bottom,
+   the header and the column rows). **Hold Alt** (Option on a Mac) while
+   dropping an end, or while finishing a new line, to skip the snap: the end
+   stays exactly where you let go along the table's edge.
    **Reset connection points** in the line's editor lets both ends choose
    their sides again. Pinned points are saved with the data model. **Click any relationship line** to edit it:
    - **Both ends:** each end is exactly one, zero or one, one or many, or zero

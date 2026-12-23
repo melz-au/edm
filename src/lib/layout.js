@@ -954,3 +954,35 @@ export function straightenSnap(pairs, threshold = 40, { oneAxis = false } = {}) 
   }
   return { dx: dx ?? 0, dy: dy ?? 0 };
 }
+
+/**
+ * Free connection points: a line end pinned anywhere along a table's side
+ * (Alt while dropping it), rather than at one of the fixed handles. The id is
+ * "free:<side>:<percent>", percent measured along the side from the left (top
+ * and bottom) or from the top (left and right).
+ */
+export const FREE_HANDLE = 'free:';
+const SIDES = ['top', 'right', 'bottom', 'left'];
+export function parseFreeHandle(id) {
+  const m = /^free:(top|right|bottom|left):(\d{1,3})$/.exec(id ?? '');
+  return m && Number(m[2]) <= 100 ? { side: m[1], pct: Number(m[2]) } : null;
+}
+export const freeHandleId = (side, pct) => `${FREE_HANDLE}${side}:${Math.round(pct)}`;
+
+/**
+ * The free connection point nearest `point` on the edge of `rect` ({ x, y,
+ * width, height }, same coordinates). Kept a little in from the corners.
+ */
+export function freeHandleAt(rect, point) {
+  const fx = (point.x - rect.x) / (rect.width || 1);
+  const fy = (point.y - rect.y) / (rect.height || 1);
+  const dist = {
+    top: Math.abs(point.y - rect.y),
+    bottom: Math.abs(point.y - (rect.y + rect.height)),
+    left: Math.abs(point.x - rect.x),
+    right: Math.abs(point.x - (rect.x + rect.width)),
+  };
+  const side = SIDES.reduce((best, s) => (dist[s] < dist[best] ? s : best), 'top');
+  const along = side === 'top' || side === 'bottom' ? fx : fy;
+  return freeHandleId(side, Math.min(96, Math.max(4, along * 100)));
+}

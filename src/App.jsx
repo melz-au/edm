@@ -38,7 +38,7 @@ import ReferenceData from './pages/ReferenceData.jsx';
 import Approvals from './pages/Approvals.jsx';
 import UploadCsv from './pages/UploadCsv.jsx';
 import { api, sourceTableName } from './lib/api.js';
-import { CONCEPT_HEIGHT, CONCEPT_WIDTH, NODE_WIDTH, buildGraph, lineageHandles, nodeHeight, sideHandles, straightenSnap, tidyGroup, tidyLayout, visibleColumns } from './lib/layout.js';
+import { CONCEPT_HEIGHT, CONCEPT_WIDTH, FREE_HANDLE, NODE_WIDTH, buildGraph, freeHandleAt, lineageHandles, nodeHeight, sideHandles, straightenSnap, tidyGroup, tidyLayout, visibleColumns } from './lib/layout.js';
 import { LEVELS, deriveView } from './lib/modelLevels.js';
 import { ENTITY_STATUSES, statusLabel, statusOf } from './lib/entityStatus.js';
 import { applyStarFix, checkStarSchema, roleSuggestions, starTemplate, surrogateOf } from './lib/star.js';
@@ -884,8 +884,10 @@ export default function App() {
     const p = rf.flowToScreenPosition(flow);
     return { x: Math.min(Math.max(p.x - box.left, 8), box.width - 340), y: Math.min(Math.max(p.y - box.top, 8), box.height - 260) };
   };
-  const drawRelationship = ({ source: from, sourceHandle, target: to, targetHandle }) => {
+  const drawRelationship = ({ source: from, sourceHandle, target: to, targetHandle }, pin = null) => {
     if (!from || !to) return;
+    // With Alt the end isn't snapped to a handle: onConnectEnd draws it instead.
+    if (!pin && altHeld.current) return;
     const id = `drawn:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const relationship = {
       id,
@@ -896,7 +898,8 @@ export default function App() {
       toEnd: 'none',
       phrase: null,
     };
-    editProposal({ ...proposal, relationships: [...(proposal.relationships ?? []), relationship] });
+    const next = { ...proposal, relationships: [...(proposal.relationships ?? []), relationship] };
+    editProposal(pin ? setAnchor(next, id, pin) : next);
     // Open the editor between the two tables so the cardinality can be set straight away.
     const a = rf.getNode(from);
     const b = rf.getNode(to);
@@ -914,6 +917,8 @@ export default function App() {
    * that comes from the keys keeps its tables.
    */
   const reconnectRelationship = (oldEdge, conn) => {
+    // With Alt the end isn't snapped to a handle: onReconnectEnd pins it instead.
+    if (altHeld.current) return;
     const rel = oldEdge.data.relationship;
     // Dragging an end onto the other table's side can arrive reversed in loose mode.
     const c = conn.source === oldEdge.target && conn.target === oldEdge.source && oldEdge.source !== oldEdge.target
@@ -945,6 +950,50 @@ export default function App() {
       ...(movedSource && { source: c.sourceHandle }),
       ...(movedTarget && { target: c.targetHandle }),
     }));
+  };
+
+  /**
+   * Alt while dropping a line end: no snapping to the table's fixed connection
+   * points. The end is pinned to the spot on the edge of the table under the
+   * pointer nearest where it was dropped. Returns { table, handle } or null.
+   */
+  const freePointAt = (event) => {
+    const pt = 'changedTouches' in event ? event.changedTouches[0] : event;
+    const el = document.elementFromPoint(pt.clientX, pt.clientY)?.closest('.react-flow__node');
+    const id = el?.dataset.id;
+    const node = id && !id.startsWith('group:') ? rf.getInternalNode(id) : null;
+    if (!node) return null;
+    const rect = { ...node.internals.positionAbsolute, width: node.measured?.width ?? NODE_WIDTH, height: node.measured?.height ?? 120 };
+    return { table: id, handle: freeHandleAt(rect, rf.screenToFlowPosition({ x: pt.clientX, y: pt.clientY })) };
+  };
+  const reconnecting = useRef(false);
+  const reconnectFree = (event, edge, fixedType) => {
+    reconnecting.current = false;
+    if (!(event.altKey || altHeld.current) || !edge.data?.relationship) return;
+    const at = freePointAt(event);
+    if (!at) return;
+    const rel = edge.data.relationship;
+    const end = fixedType === 'target' ? 'source' : 'target';
+    let next = proposal;
+    if (at.table !== edge[end]) {
+      if (!rel.drawn) {
+        setNotice('This relationship comes from the keys, so it stays between the same tables. Drag its end to another point on the same table, or draw a new relationship.');
+        return;
+      }
+      const key = end === 'source' ? 'from' : 'to';
+      next = { ...next, relationships: next.relationships.map((d) => (d.id === rel.id ? { ...d, [key]: { table: at.table, column: null } } : d)) };
+    }
+    editProposal(setAnchor(next, rel.id, { [end]: at.handle }));
+  };
+  // A new line dropped with Alt: drawn to the table under the pointer, its end pinned there.
+  const connectFree = (event, state) => {
+    if (reconnecting.current || !(event.altKey || altHeld.current) || !state?.fromNode || !model || !scope || editing) return;
+    const at = freePointAt(event);
+    if (!at) return;
+    drawRelationship(
+      { source: state.fromNode.id, sourceHandle: state.fromHandle?.id ?? null, target: at.table, targetHandle: null },
+      { target: at.handle },
+    );
   };
 
   const removeProposed = (table) => {
@@ -1242,18 +1291,22 @@ export default function App() {
   const groupSelected = () => {
     groupTables(selectedIds);
   };
-  // Holding Shift while dragging a table in the right-angled view snaps it so
-  // its lines run straight (no bends) when they're close to it.
+  // Holding Shift while dragging a table snaps it so a line runs straight.
+  // Holding Alt while dropping a line end pins it where it was dropped (see altDrop).
   const shiftHeld = useRef(false);
+  const altHeld = useRef(false);
   useEffect(() => {
     const down = (e) => {
       if (e.key === 'Shift') shiftHeld.current = true;
+      if (e.key === 'Alt') altHeld.current = true;
     };
     const up = (e) => {
       if (e.key === 'Shift') shiftHeld.current = false;
+      if (e.key === 'Alt') altHeld.current = false;
     };
     const reset = () => {
       shiftHeld.current = false;
+      altHeld.current = false;
     };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
@@ -1535,6 +1588,8 @@ export default function App() {
     };
 
     const anchors = proposal.anchors ?? {};
+    // Free connection points in use on each table (see FreeHandles in TableNode).
+    const freeByNode = new Map();
     // Each line joins the facing sides of its tables, wherever they have been moved.
     const rects = new Map(
       nodes.map((n) => [
@@ -1554,12 +1609,15 @@ export default function App() {
       const auto = a && b && e.source !== e.target ? sideHandles(e.data.relationship, a, b, a.cols, b.cols) : null;
       // Ends dragged to a connection point stay there, while that point is shown.
       const pinned = anchors[e.id];
-      const shown = (rect, h) => Boolean(rect && h && (h.startsWith('__table') || rect.cols.has(h.replace(/-(in|out)$/, ''))));
+      const shown = (rect, h) => Boolean(rect && h && (h.startsWith('__table') || h.startsWith(FREE_HANDLE) || rect.cols.has(h.replace(/-(in|out)$/, ''))));
       const handles = {
         ...auto,
         ...(shown(a, pinned?.source) && { sourceHandle: pinned.source }),
         ...(shown(b, pinned?.target) && { targetHandle: pinned.target }),
       };
+      for (const [node, h] of [[e.source, handles.sourceHandle], [e.target, handles.targetHandle]]) {
+        if (h?.startsWith(FREE_HANDLE)) (freeByNode.get(node) ?? freeByNode.set(node, new Set()).get(node)).add(h);
+      }
       if (connected) {
         neighbours.add(e.source);
         neighbours.add(e.target);
@@ -1632,6 +1690,7 @@ export default function App() {
         data: {
           ...n.data,
           highlightColumns: columnsByTable.get(n.id),
+          freeHandles: [...(freeByNode.get(n.id) ?? [])].sort().join(' '),
           categorical: categoricalByTable.get(n.id),
           pii: piiByTable.get(n.id),
           dq: dqScores.get(n.id),
@@ -2231,6 +2290,11 @@ export default function App() {
             onConnect={drawRelationship}
             edgesReconnectable={Boolean(model && scope) && !editing}
             onReconnect={reconnectRelationship}
+            onReconnectStart={() => {
+              reconnecting.current = true;
+            }}
+            onReconnectEnd={reconnectFree}
+            onConnectEnd={connectFree}
             // A wider grab area than the default, so an end can be picked up beside the table's own connection dot.
             reconnectRadius={16}
             onPaneContextMenu={(e) => {
