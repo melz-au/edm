@@ -167,6 +167,9 @@ export function generateDdl(model, { source, only = null, ifNotExists = true, he
 function foreignKey(d, table, column, target) {
   const { table: targetId, column: targetColumn } = column.references;
   if (!target) return `-- ${table.name}.${column.name}: ${targetId} is no longer in the schema, so no foreign key is declared.`;
+  if (d === DIALECT.pg && target.catalog) {
+    return `-- ${table.name}.${column.name} → ${targetId}.${targetColumn}: a Unity Catalog table, which Postgres can't declare a foreign key to; kept as a documented relationship.`;
+  }
   const stmt = foreignKeySql(d, table, column, target);
   const pk = target.columns.filter((c) => c.pk).map((c) => c.name);
   if (pk.length !== 1 || pk[0] !== targetColumn) {

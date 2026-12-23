@@ -1,5 +1,5 @@
-import { memo, useState } from 'react';
-import { Handle, Position } from '@xyflow/react';
+import { memo, useEffect, useState } from 'react';
+import { Handle, Position, useUpdateNodeInternals } from '@xyflow/react';
 import EntityEditor from './EntityEditor.jsx';
 import { ROLE_BADGES } from '../lib/star.js';
 import { pkLabels } from '../lib/modelLevels.js';
@@ -9,8 +9,32 @@ import {
   TABLE_HANDLE_IN,
   TABLE_HANDLE_OUT,
   TABLE_HANDLE_TOP,
+  parseFreeHandle,
   visibleColumns,
 } from '../lib/layout.js';
+
+const SIDE_POSITION = { top: Position.Top, right: Position.Right, bottom: Position.Bottom, left: Position.Left };
+
+/**
+ * Line ends pinned anywhere along the table's sides (Alt while dropping one):
+ * one handle per point in use, placed by its percentage along the side.
+ */
+function FreeHandles({ id, handles = '' }) {
+  const updateNodeInternals = useUpdateNodeInternals();
+  // React Flow measures handles once; tell it when the set changes.
+  useEffect(() => {
+    updateNodeInternals(id);
+  }, [id, handles, updateNodeInternals]);
+  return handles
+    .split(' ')
+    .filter(Boolean)
+    .map((h) => {
+      const at = parseFreeHandle(h);
+      if (!at) return null;
+      const along = at.side === 'top' || at.side === 'bottom' ? { left: `${at.pct}%` } : { top: `${at.pct}%` };
+      return <Handle key={h} type="source" position={SIDE_POSITION[at.side]} id={h} className="erd-handle free" style={along} isConnectable={false} />;
+    });
+}
 
 const TYPE_BADGE = {
   VIEW: 'view',
@@ -21,7 +45,7 @@ const TYPE_BADGE = {
   EXTERNAL_REFERENCE: 'ref',
 };
 
-function TableNode({ data }) {
+function TableNode({ id, data }) {
   // A proposed entity being edited is its own form.
   if (data.editor) return <EntityEditor {...data.editor} />;
   const { table, columnMode, level, highlightColumns, categorical, pii, dq, star, meta, derived } = data;
@@ -35,9 +59,12 @@ function TableNode({ data }) {
   // Every handle is a source: with ConnectionMode.Loose a line can start or end
   // at any of them, so it can join whichever side of the table faces the other.
   return (
-    <div className={`table-node level-${level}${status ? ` status-${status.id}` : ''}${table.external ? ' external' : ''}${table.proposed ? ' proposed' : ''}${star ? ` role-${star.role}` : ''}`}>
+    // nokey: Shift+drag on a table moves it (straightening its lines) rather
+    // than starting React Flow's Shift selection box.
+    <div className={`table-node nokey level-${level}${status ? ` status-${status.id}` : ''}${table.external ? ' external' : ''}${table.proposed ? ' proposed' : ''}${star ? ` role-${star.role}` : ''}`}>
       <Handle type="source" position={Position.Top} id={TABLE_HANDLE_TOP} className="erd-handle" />
       <Handle type="source" position={Position.Bottom} id={TABLE_HANDLE_BOTTOM} className="erd-handle" />
+      <FreeHandles id={id} handles={data.freeHandles} />
       <div className="table-node__header" title={[meta?.description ?? table.comment, table.id].filter(Boolean).join('\n')}>
         <Handle type="source" position={Position.Left} id={TABLE_HANDLE_IN} className="erd-handle" />
         {renaming ? (

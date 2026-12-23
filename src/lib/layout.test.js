@@ -221,6 +221,9 @@ test('straightenSnap lines up the nearest line on each axis', () => {
   assert.deepEqual(straightenSnap(pairs), { dx: 30, dy: -5 });
   // Too far to snap: stays put.
   assert.deepEqual(straightenSnap([{ side: 'right', mine: { x: 0, y: 0 }, other: { x: 300, y: 200 } }]), { dx: 0, dy: 0 });
+  // Any distance, one axis: the smaller nudge wins and the other axis stays free.
+  assert.deepEqual(straightenSnap(pairs, Infinity, { oneAxis: true }), { dx: 0, dy: -5 });
+  assert.deepEqual(straightenSnap([{ side: 'right', mine: { x: 0, y: 0 }, other: { x: 300, y: 200 } }], Infinity, { oneAxis: true }), { dx: 0, dy: 200 });
 });
 
 test('tidyGroup lays a messy group out compactly where it is, without crossings or overlaps', () => {
@@ -278,4 +281,16 @@ test('tidyGroup works on the conceptual view', () => {
   const nodes = members.map((id) => ({ position: r.positions[id] }));
   assert.ok(!overlaps(nodes, () => CONCEPT_WIDTH, () => CONCEPT_HEIGHT));
   assert.ok(r.after.crossings <= r.before.crossings);
+});
+
+test('free connection points: nearest side and position along it', async () => {
+  const { freeHandleAt, parseFreeHandle } = await import('./layout.js');
+  const rect = { x: 100, y: 100, width: 200, height: 100 };
+  assert.equal(freeHandleAt(rect, { x: 160, y: 95 }), 'free:top:30');
+  assert.equal(freeHandleAt(rect, { x: 305, y: 175 }), 'free:right:75');
+  assert.equal(freeHandleAt(rect, { x: 298, y: 199 }), 'free:bottom:96'); // kept off the corner
+  assert.equal(freeHandleAt(rect, { x: 102, y: 120 }), 'free:left:20');
+  assert.deepEqual(parseFreeHandle('free:left:20'), { side: 'left', pct: 20 });
+  assert.equal(parseFreeHandle('free:middle:20'), null);
+  assert.equal(parseFreeHandle('order_id-in'), null);
 });

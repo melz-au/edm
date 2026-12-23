@@ -1016,7 +1016,7 @@ export function referenceTargets(model, excludeId) {
     if (t.id === excludeId) continue;
     const pk = t.columns.filter((c) => c.pk);
     for (const c of pk.length ? pk : t.columns) {
-      out.push({ table: t.id, tableName: t.name, column: c.name, type: c.type, proposed: Boolean(t.proposed) });
+      out.push({ table: t.id, tableName: t.name, column: c.name, type: c.type, proposed: Boolean(t.proposed), home: t.included || t.external ? tableScope(t.id) : null });
     }
   }
   return out;

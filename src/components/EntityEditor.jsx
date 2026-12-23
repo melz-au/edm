@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Handle, Position } from '@xyflow/react';
-import { IDENT, proposedTableId, referenceTargets, upsertEntity, validateProposal } from '../lib/proposals.js';
+import { IDENT, addOtherTable, proposedTableId, referenceTargets, upsertEntity, validateProposal } from '../lib/proposals.js';
+import UcRefPicker from './UcRefPicker.jsx';
 import { checkType, typeCatalog } from '../lib/datatypes.js';
 import { TABLE_HANDLE_BOTTOM, TABLE_HANDLE_IN, TABLE_HANDLE_OUT, TABLE_HANDLE_TOP } from '../lib/layout.js';
 
@@ -28,6 +29,8 @@ const blankColumn = () => ({ name: '', type: '', pk: false, required: false, com
 const refKey = (r) => `${r.table}|${r.column}`;
 // Self-references are keyed by this marker, so they survive renaming the entity.
 const SELF = '__self__';
+// The reference option that opens the Unity Catalog table picker.
+const PICK_UC = '__uc__';
 // React Flow: don't start a node drag, a pan or a zoom from form controls.
 const NO_FLOW = 'nodrag nopan nowheel';
 
@@ -38,7 +41,7 @@ const NO_FLOW = 'nodrag nopan nowheel';
  * data model when Done is pressed; saving the model stores them.
  * `isNew` means the entity was just placed on the canvas, so Discard removes it.
  */
-export default function EntityEditor({ source, scope, model, proposal, entity, isNew, onSave, onCancel }) {
+export default function EntityEditor({ source, scope, model, proposal, entity, isNew, ucAvailable = false, onSave, onCancel }) {
   const [name, setName] = useState(entity.name);
   const [comment, setComment] = useState(entity.comment ?? '');
   const [rows, setRows] = useState(() =>
@@ -56,6 +59,10 @@ export default function EntityEditor({ source, scope, model, proposal, entity, i
     })),
   );
   const [error, setError] = useState(null);
+  // Columns picked from Unity Catalog tables not on the diagram yet; Done adds those tables to the model.
+  const [ucTargets, setUcTargets] = useState([]);
+  // The row whose Unity Catalog picker is open.
+  const [picking, setPicking] = useState(null);
   const nameRef = useRef(null);
   const focusRow = useRef(null);
   const rowRefs = useRef([]);
@@ -89,18 +96,21 @@ export default function EntityEditor({ source, scope, model, proposal, entity, i
   // Other tables' keys, plus this entity's own keys for self-references (e.g. parent_id).
   const targets = useMemo(() => {
     const list = referenceTargets(model, oldId);
+    const have = new Set(list.map(refKey));
+    for (const t of ucTargets) if (!have.has(refKey(t))) list.push(t);
     if (validName) {
       for (const r of rows.filter((r) => r.pk && IDENT.test(r.name.trim()))) {
         list.push({ table: SELF, tableName: `${name.trim()} (this entity)`, column: r.name.trim(), type: r.type, proposed: true, self: true });
       }
     }
     return list;
-  }, [model, oldId, validName, name, rows]);
+  }, [model, oldId, validName, name, rows, ucTargets]);
   const byKey = new Map(targets.map((t) => [refKey(t), t]));
   const tableGroups = useMemo(() => {
     const groups = new Map();
     for (const t of targets) {
-      const label = t.self ? t.tableName : `${t.tableName}${t.proposed ? ' (proposed)' : ''}`;
+      // Tables from other schemas are named in full, so same-named tables don't merge.
+      const label = t.self ? t.tableName : t.uc ? t.tableName : `${t.home ? `${t.home}.` : ''}${t.tableName}${t.proposed ? ' (proposed)' : ''}`;
       if (!groups.has(label)) groups.set(label, []);
       groups.get(label).push(t);
     }
@@ -122,6 +132,10 @@ export default function EntityEditor({ source, scope, model, proposal, entity, i
   };
 
   const chooseRef = (i, key) => {
+    if (key === PICK_UC) {
+      setPicking(i);
+      return;
+    }
     const target = byKey.get(key);
     const row = rows[i];
     const patch = { ref: key };
@@ -129,6 +143,13 @@ export default function EntityEditor({ source, scope, model, proposal, entity, i
     if (target && !row.name.trim()) patch.name = target.column;
     if (target && !row.type.trim()) patch.type = target.type;
     update(i, patch);
+  };
+
+  const pickUc = (i, target) => {
+    setUcTargets((ts) => [...ts.filter((t) => refKey(t) !== refKey(target)), target]);
+    setPicking(null);
+    const row = rows[i];
+    update(i, { ref: refKey(target), ...(!row.name.trim() && { name: target.column }), ...(!row.type.trim() && { type: target.type }) });
   };
 
   const save = () => {
@@ -160,7 +181,16 @@ export default function EntityEditor({ source, scope, model, proposal, entity, i
           references: target ? { table: target.table === SELF ? proposedTableId(scope, n) : target.table, column: target.column } : undefined,
         };
       });
-    const next = upsertEntity(proposal, scope, { name: n, comment: comment.trim() || null, columns }, entity.name);
+    let next = upsertEntity(proposal, scope, { name: n, comment: comment.trim() || null, columns }, entity.name);
+    // Unity Catalog tables referenced but not on the diagram join the model, so the references resolve.
+    const onDiagram = new Set((model?.tables ?? []).filter((t) => !t.external).map((t) => t.id));
+    for (const c of columns) {
+      const t = c.references && ucTargets.find((u) => u.table === c.references.table);
+      if (t && !onDiagram.has(t.table)) {
+        next = addOtherTable(next, t.table);
+        next = { ...next, dropped: (next.dropped ?? []).filter((d) => d.id !== t.table) };
+      }
+    }
     // Old → new column names, so annotations on columns (e.g. star schema keys) can follow.
     const renames = Object.fromEntries(rows.filter((r) => r.orig && r.name.trim() && r.orig !== r.name.trim()).map((r) => [r.orig, r.name.trim()]));
     try {
@@ -270,6 +300,7 @@ export default function EntityEditor({ source, scope, model, proposal, entity, i
               aria-label="References"
             >
               <option value="">No reference</option>
+              {ucAvailable && <option value={PICK_UC}>Unity Catalog table…</option>}
               {r.ref && !byKey.has(r.ref) && <option value={r.ref}>{r.ref.replace('|', '.')} (missing)</option>}
               {tableGroups.map(([label, cols]) => (
                 <optgroup key={label} label={label}>
@@ -280,6 +311,14 @@ export default function EntityEditor({ source, scope, model, proposal, entity, i
               ))}
             </select>
           </div>
+          {picking === i && (
+            <UcRefPicker
+              initialCatalog={source === 'uc' ? scope?.split('.')[0] ?? '' : ''}
+              initialSchema={source === 'uc' ? scope?.split('.').slice(1).join('.') ?? '' : ''}
+              onPick={(t) => pickUc(i, t)}
+              onCancel={() => setPicking(null)}
+            />
+          )}
           {r.showComment && (
             <input
               className={`col-desc ${NO_FLOW}`}

@@ -17,10 +17,12 @@ configuration.
   the box), **Group N tables** (puts the tables in the box in a new group) or
   **Select N** (selects them for the bulk actions). A table is in the box when its
   centre is. **Esc**, **Cancel** or a right-click leaves marquee mode.
-- In the **Right-angled** line style, hold **Shift** while dragging a table to
-  straighten its lines. When a line to another table is close to straight, the
-  table snaps so the line has no bends (level for lines leaving a side, plumb
-  for lines leaving the top or bottom). Release Shift to move freely again.
+- Hold **Shift** while dragging a table to keep a line straight, in any line
+  style. The table snaps so its nearest line to another table has no bends:
+  level for lines leaving a side, plumb for lines leaving the top or bottom.
+  It still slides freely along that line. Shift can be held before or during
+  the drag; release it to move freely again. (Shift+drag on empty canvas still
+  draws a selection box.)
 - **Tidy up diagram** (in the sidebar, or ✦ in the diagram controls) searches for
   the tidiest arrangement. For each group of linked tables it tries many
   layouts: left-to-right and top-to-bottom, three ranking methods, two spacings
@@ -157,7 +159,14 @@ You can design new tables on top of a schema's ERD and save the result as a
      `STRING`/`BIGINT` for Unity Catalog and `text`/`bigint` for Lakebase.
    - **The reference line:** what the column points at. That can be the key of
      an existing table, another proposed entity, or the entity itself (e.g.
-     `parent_id`). Picking one fills in the column's name and type.
+     `parent_id`). Picking one fills in the column's name and type. When
+     Unity Catalog is connected, **Unity Catalog table…** picks a catalog,
+     schema, table and column from anywhere in Unity Catalog, so one entity can
+     reference tables from several schemas. On **Done**, a referenced table
+     that isn't on the diagram yet is added to the model, drawn with its
+     relationship. This works in Unity Catalog, Lakebase and blank models. In
+     Lakebase DDL the foreign key is written as a comment, since Postgres can't
+     reference a Unity Catalog table.
    - **The column buttons:** ✎ adds a column description, ↑ ↓ reorder the
      column, and × removes it.
    - **+ Add column**, or **Enter** in a column name, adds the next column.
@@ -180,8 +189,12 @@ You can design new tables on top of a schema's ERD and save the result as a
    **Drag either end of a line** to another connection point to pin it there
    (it stays when the tables move). A drawn relationship can also be dropped
    on another table; one that comes from the keys stays between its tables.
+   Ends snap to the fixed connection points (the middle of the top and bottom,
+   the header and the column rows). **Hold Alt** (Option on a Mac) while
+   dropping an end, or while finishing a new line, to skip the snap: the end
+   stays exactly where you let go along the table's edge.
    **Reset connection points** in the line's editor lets both ends choose
-   their sides again. Pinned points are saved with the data model. **Click any relationship line** to edit it:
+   their sides again. Pinned points are saved with the data model. **Click any relationship line** to edit it. While its editor is open the line is selected: drawn bold in the accent colour above the rest, with its key columns highlighted, while every other line fades. The editor has:
    - **Both ends:** each end is exactly one, zero or one, one or many, or zero
      or many, as read in sentences: "Each *asset spec* has *zero or one*
      *class structure*" and "Each *class structure* has *one or many* *asset

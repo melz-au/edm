@@ -223,6 +223,15 @@ button, input, select { font: inherit; color: inherit; }
 .erd-edge.inferred .react-flow__edge-path { stroke-dasharray: 6 4; }
 .erd-edge.active .react-flow__edge-path { stroke: var(--accent); stroke-width: 2.25; }
 .erd-edge.dimmed { opacity: 0.15; }
+/* The selected relationship (its editor open): bold, accent-coloured, haloed, above the rest. */
+.erd-edge.picked .react-flow__edge-path {
+  stroke: var(--accent);
+  stroke-width: 3.5;
+  stroke-dasharray: none;
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--accent) 55%, transparent));
+}
+.erd-edge.picked .react-flow__edge-textbg { stroke: var(--accent); stroke-width: 1; }
+.erd-edge.faded, .lineage-edge.faded { opacity: 0.12; }
 .erd-marker { fill: none; stroke: var(--edge); stroke-width: 1.5; }
 .react-flow__edge-textbg { fill: var(--panel); }
 .react-flow__edge-text { font-size: 11px; fill: var(--text); }
@@ -264,6 +273,8 @@ button, input, select { font: inherit; color: inherit; }
 /* Model levels */
 .erd-marker--hollow { fill: var(--panel); }
 .erd-marker--solid { fill: var(--edge); }
+.erd-marker-picked .erd-marker { stroke: var(--accent); stroke-width: 2.25; }
+.erd-marker-picked .erd-marker--solid { fill: var(--accent); }
 .table-node.level-logical .table-node__type { font-family: inherit; font-style: italic; }
 .table-node.level-conceptual {
   width: 140px;
@@ -632,6 +643,18 @@ input.invalid { border-color: #f04438 !important; background: #fffbfa; }
 .edit-col .col-type.invalid { border-color: #d92d20; background: #fef3f2; }
 .edit-col .col-ref { flex: 1; color: var(--muted); }
 .edit-col .col-ref.set { color: var(--fk); }
+.uc-ref-picker {
+  margin: 4px 0 2px 34px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--fk);
+  border-radius: 4px;
+  background: var(--panel);
+}
+.uc-ref-picker__label { display: block; margin-bottom: 4px; font-size: 11px; color: var(--muted); }
+.uc-ref-picker__row { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-bottom: 4px; }
+.uc-ref-picker__row select { min-width: 0; width: 100%; }
+.uc-ref-picker .edit-error { margin: 0 0 4px; }
 .edit-col .col-desc { display: block; width: calc(100% - 34px); margin: 3px 0 0 34px; color: var(--muted); }
 .key-toggle {
   flex: none;

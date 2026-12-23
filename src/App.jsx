@@ -38,7 +38,7 @@ import ReferenceData from './pages/ReferenceData.jsx';
 import Approvals from './pages/Approvals.jsx';
 import UploadCsv from './pages/UploadCsv.jsx';
 import { api, sourceTableName } from './lib/api.js';
-import { CONCEPT_HEIGHT, CONCEPT_WIDTH, NODE_WIDTH, buildGraph, lineageHandles, nodeHeight, sideHandles, straightenSnap, tidyGroup, tidyLayout, visibleColumns } from './lib/layout.js';
+import { CONCEPT_HEIGHT, CONCEPT_WIDTH, FREE_HANDLE, NODE_WIDTH, buildGraph, freeHandleAt, lineageHandles, nodeHeight, sideHandles, straightenSnap, tidyGroup, tidyLayout, visibleColumns } from './lib/layout.js';
 import { LEVELS, deriveView } from './lib/modelLevels.js';
 import { ENTITY_STATUSES, statusLabel, statusOf } from './lib/entityStatus.js';
 import { applyStarFix, checkStarSchema, roleSuggestions, starTemplate, surrogateOf } from './lib/star.js';
@@ -490,22 +490,28 @@ export default function App() {
 
   // Other schemas the data model has tables from.
   const included = proposal.included ?? [];
+  // A catalog.schema scope is in Unity Catalog, whatever the model's own source
+  // (a proposed entity can reference Unity Catalog tables from any schema); a
+  // bare schema is in Lakebase.
+  const ucOn = Boolean(config?.sources?.uc?.available);
   useEffect(() => {
-    if (!source || source === 'demo' || source === 'blank') return;
+    if (!source || source === 'demo') return;
+    const originOf = (s) => (s.includes('.') ? (ucOn ? 'uc' : null) : source === 'lakebase' ? 'lakebase' : null);
     const needed = [...new Set(included.map(tableScope))].filter(
-      (s) => s !== scope && !others.has(s) && !loadingOthers.current.has(s),
+      (s) => s !== scope && originOf(s) && !others.has(s) && !loadingOthers.current.has(s),
     );
     for (const s of needed) {
       loadingOthers.current.add(s);
-      const [cat, sch] = source === 'uc' ? [s.slice(0, s.indexOf('.')), s.slice(s.indexOf('.') + 1)] : [null, s];
-      loadErd(source, cat, sch, infer)
+      const origin = originOf(s);
+      const [cat, sch] = origin === 'uc' ? [s.slice(0, s.indexOf('.')), s.slice(s.indexOf('.') + 1)] : [null, s];
+      loadErd(origin, cat, sch, infer)
         .catch((err) => ({ tables: [], relationships: [], error: err.message }))
         .then((m) => {
           loadingOthers.current.delete(s);
           setOthers((prev) => new Map(prev).set(s, m));
         });
     }
-  }, [included, source, scope, infer, others]);
+  }, [included, source, scope, infer, others, ucOn]);
 
   // Load the ERD once the scope is fully chosen.
   useEffect(() => {
@@ -878,8 +884,10 @@ export default function App() {
     const p = rf.flowToScreenPosition(flow);
     return { x: Math.min(Math.max(p.x - box.left, 8), box.width - 340), y: Math.min(Math.max(p.y - box.top, 8), box.height - 260) };
   };
-  const drawRelationship = ({ source: from, sourceHandle, target: to, targetHandle }) => {
+  const drawRelationship = ({ source: from, sourceHandle, target: to, targetHandle }, pin = null) => {
     if (!from || !to) return;
+    // With Alt the end isn't snapped to a handle: onConnectEnd draws it instead.
+    if (!pin && altHeld.current) return;
     const id = `drawn:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const relationship = {
       id,
@@ -890,7 +898,8 @@ export default function App() {
       toEnd: 'none',
       phrase: null,
     };
-    editProposal({ ...proposal, relationships: [...(proposal.relationships ?? []), relationship] });
+    const next = { ...proposal, relationships: [...(proposal.relationships ?? []), relationship] };
+    editProposal(pin ? setAnchor(next, id, pin) : next);
     // Open the editor between the two tables so the cardinality can be set straight away.
     const a = rf.getNode(from);
     const b = rf.getNode(to);
@@ -908,6 +917,8 @@ export default function App() {
    * that comes from the keys keeps its tables.
    */
   const reconnectRelationship = (oldEdge, conn) => {
+    // With Alt the end isn't snapped to a handle: onReconnectEnd pins it instead.
+    if (altHeld.current) return;
     const rel = oldEdge.data.relationship;
     // Dragging an end onto the other table's side can arrive reversed in loose mode.
     const c = conn.source === oldEdge.target && conn.target === oldEdge.source && oldEdge.source !== oldEdge.target
@@ -939,6 +950,50 @@ export default function App() {
       ...(movedSource && { source: c.sourceHandle }),
       ...(movedTarget && { target: c.targetHandle }),
     }));
+  };
+
+  /**
+   * Alt while dropping a line end: no snapping to the table's fixed connection
+   * points. The end is pinned to the spot on the edge of the table under the
+   * pointer nearest where it was dropped. Returns { table, handle } or null.
+   */
+  const freePointAt = (event) => {
+    const pt = 'changedTouches' in event ? event.changedTouches[0] : event;
+    const el = document.elementFromPoint(pt.clientX, pt.clientY)?.closest('.react-flow__node');
+    const id = el?.dataset.id;
+    const node = id && !id.startsWith('group:') ? rf.getInternalNode(id) : null;
+    if (!node) return null;
+    const rect = { ...node.internals.positionAbsolute, width: node.measured?.width ?? NODE_WIDTH, height: node.measured?.height ?? 120 };
+    return { table: id, handle: freeHandleAt(rect, rf.screenToFlowPosition({ x: pt.clientX, y: pt.clientY })) };
+  };
+  const reconnecting = useRef(false);
+  const reconnectFree = (event, edge, fixedType) => {
+    reconnecting.current = false;
+    if (!(event.altKey || altHeld.current) || !edge.data?.relationship) return;
+    const at = freePointAt(event);
+    if (!at) return;
+    const rel = edge.data.relationship;
+    const end = fixedType === 'target' ? 'source' : 'target';
+    let next = proposal;
+    if (at.table !== edge[end]) {
+      if (!rel.drawn) {
+        setNotice('This relationship comes from the keys, so it stays between the same tables. Drag its end to another point on the same table, or draw a new relationship.');
+        return;
+      }
+      const key = end === 'source' ? 'from' : 'to';
+      next = { ...next, relationships: next.relationships.map((d) => (d.id === rel.id ? { ...d, [key]: { table: at.table, column: null } } : d)) };
+    }
+    editProposal(setAnchor(next, rel.id, { [end]: at.handle }));
+  };
+  // A new line dropped with Alt: drawn to the table under the pointer, its end pinned there.
+  const connectFree = (event, state) => {
+    if (reconnecting.current || !(event.altKey || altHeld.current) || !state?.fromNode || !model || !scope || editing) return;
+    const at = freePointAt(event);
+    if (!at) return;
+    drawRelationship(
+      { source: state.fromNode.id, sourceHandle: state.fromHandle?.id ?? null, target: at.table, targetHandle: null },
+      { target: at.handle },
+    );
   };
 
   const removeProposed = (table) => {
@@ -1236,18 +1291,22 @@ export default function App() {
   const groupSelected = () => {
     groupTables(selectedIds);
   };
-  // Holding Shift while dragging a table in the right-angled view snaps it so
-  // its lines run straight (no bends) when they're close to it.
+  // Holding Shift while dragging a table snaps it so a line runs straight.
+  // Holding Alt while dropping a line end pins it where it was dropped (see altDrop).
   const shiftHeld = useRef(false);
+  const altHeld = useRef(false);
   useEffect(() => {
     const down = (e) => {
       if (e.key === 'Shift') shiftHeld.current = true;
+      if (e.key === 'Alt') altHeld.current = true;
     };
     const up = (e) => {
       if (e.key === 'Shift') shiftHeld.current = false;
+      if (e.key === 'Alt') altHeld.current = false;
     };
     const reset = () => {
       shiftHeld.current = false;
+      altHeld.current = false;
     };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
@@ -1283,7 +1342,8 @@ export default function App() {
         if (a && b) pairs.push({ side: a.side, mine: a, other: b });
       }
     }
-    const { dx, dy } = straightenSnap(pairs, 48 / (rf.getViewport().zoom || 1));
+    // Always straighten the nearest line, however far out it is, on one axis only.
+    const { dx, dy } = straightenSnap(pairs, Infinity, { oneAxis: true });
     if (!dx && !dy) return changes;
     return changes.map((c) => (ids.has(c.id) ? { ...c, position: { x: c.position.x + dx, y: c.position.y + dy } } : c));
   };
@@ -1291,7 +1351,8 @@ export default function App() {
   const onNodesChangeWithGroups = (input) => {
     // Moving tables in the logical or conceptual view gives that view its own layout.
     if (input.some((c) => c.type === 'position' && c.dragging)) ownLayoutFor(level);
-    const changes = shiftHeld.current && lineStyle === 'smoothstep' ? straighten(input) : input;
+    // Shift while dragging snaps the table so a line runs straight, in any line style.
+    const changes = shiftHeld.current ? straighten(input) : input;
     const rest = [];
     for (const c of changes) {
       if (!c.id?.startsWith('group:')) {
@@ -1491,6 +1552,7 @@ export default function App() {
           proposal,
           entity: editedEntity,
           isNew: editing.isNew,
+          ucAvailable: ucOn,
           onSave: saveEntity,
           onCancel: cancelEditing,
         },
@@ -1519,6 +1581,8 @@ export default function App() {
 
   const { displayNodes, displayEdges } = useMemo(() => {
     const neighbours = new Set();
+    // The selected relationship (its editor is open) stands out above every other line.
+    const picked = relEdit?.id && edges.some((e) => e.id === relEdit.id) ? relEdit.id : null;
     const columnsByTable = new Map();
     const mark = (table, cols) => {
       if (!columnsByTable.has(table)) columnsByTable.set(table, new Set());
@@ -1526,6 +1590,8 @@ export default function App() {
     };
 
     const anchors = proposal.anchors ?? {};
+    // Free connection points in use on each table (see FreeHandles in TableNode).
+    const freeByNode = new Map();
     // Each line joins the facing sides of its tables, wherever they have been moved.
     const rects = new Map(
       nodes.map((n) => [
@@ -1545,18 +1611,39 @@ export default function App() {
       const auto = a && b && e.source !== e.target ? sideHandles(e.data.relationship, a, b, a.cols, b.cols) : null;
       // Ends dragged to a connection point stay there, while that point is shown.
       const pinned = anchors[e.id];
-      const shown = (rect, h) => Boolean(rect && h && (h.startsWith('__table') || rect.cols.has(h.replace(/-(in|out)$/, ''))));
+      const shown = (rect, h) => Boolean(rect && h && (h.startsWith('__table') || h.startsWith(FREE_HANDLE) || rect.cols.has(h.replace(/-(in|out)$/, ''))));
       const handles = {
         ...auto,
         ...(shown(a, pinned?.source) && { sourceHandle: pinned.source }),
         ...(shown(b, pinned?.target) && { targetHandle: pinned.target }),
       };
+      for (const [node, h] of [[e.source, handles.sourceHandle], [e.target, handles.targetHandle]]) {
+        if (h?.startsWith(FREE_HANDLE)) (freeByNode.get(node) ?? freeByNode.set(node, new Set()).get(node)).add(h);
+      }
       if (connected) {
         neighbours.add(e.source);
         neighbours.add(e.target);
         const r = e.data.relationship;
         mark(r.from.table, r.from.columns);
         mark(r.to.table, r.to.columns);
+      }
+      if (picked) {
+        const isPicked = e.id === picked;
+        if (isPicked) {
+          const r = e.data.relationship;
+          mark(r.from.table, r.from.columns);
+          mark(r.to.table, r.to.columns);
+        }
+        return {
+          ...e,
+          ...handles,
+          className: `${e.className}${isPicked ? ' picked' : ' faded'}`,
+          ...(isPicked && e.markerStart && { markerStart: `${e.markerStart}-picked` }),
+          ...(isPicked && e.markerEnd && { markerEnd: `${e.markerEnd}-picked` }),
+          label: isPicked ? e.data.relationship.phrase || e.data.relationship.label : undefined,
+          zIndex: isPicked ? 20 : 0,
+          type: lineStyle,
+        };
       }
       return {
         ...e,
@@ -1596,7 +1683,7 @@ export default function App() {
               target: tableId,
               ...lineageHandles(src.column, column, a, b),
               type: lineStyle,
-              className: `lineage-edge${connected ? ' active' : ''}${(focus || activeId) && !connected ? ' dimmed' : ''}`,
+              className: `lineage-edge${connected && !picked ? ' active' : ''}${picked ? ' faded' : (focus || activeId) && !connected ? ' dimmed' : ''}`,
               markerEnd: 'erd-lineage',
               reconnectable: false,
               label: connected ? `ƒx ${column} = ${short(d.rule)}` : undefined,
@@ -1623,6 +1710,7 @@ export default function App() {
         data: {
           ...n.data,
           highlightColumns: columnsByTable.get(n.id),
+          freeHandles: [...(freeByNode.get(n.id) ?? [])].sort().join(' '),
           categorical: categoricalByTable.get(n.id),
           pii: piiByTable.get(n.id),
           dq: dqScores.get(n.id),
@@ -1674,7 +1762,7 @@ export default function App() {
     groupBoxes.current = new Map(groupNodes.map((n) => [n.id, n.position]));
 
     return { displayNodes: [...groupNodes, ...displayNodes], displayEdges };
-  }, [nodes, edges, activeId, selectedId, query, categoricalByTable, piiByTable, dqScores, editorFor, starByTable, proposal.meta, proposal.anchors, level, scope, editing, lineStyle, proposal.groups, proposal.derivations, showLineage, focus]);
+  }, [nodes, edges, relEdit?.id, activeId, selectedId, query, categoricalByTable, piiByTable, dqScores, editorFor, starByTable, proposal.meta, proposal.anchors, level, scope, editing, lineStyle, proposal.groups, proposal.derivations, showLineage, focus]);
 
   const filteredTables = useMemo(
     () =>
@@ -2222,6 +2310,11 @@ export default function App() {
             onConnect={drawRelationship}
             edgesReconnectable={Boolean(model && scope) && !editing}
             onReconnect={reconnectRelationship}
+            onReconnectStart={() => {
+              reconnecting.current = true;
+            }}
+            onReconnectEnd={reconnectFree}
+            onConnectEnd={connectFree}
             // A wider grab area than the default, so an end can be picked up beside the table's own connection dot.
             reconnectRadius={16}
             onPaneContextMenu={(e) => {
