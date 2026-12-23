@@ -194,7 +194,7 @@ You can design new tables on top of a schema's ERD and save the result as a
    dropping an end, or while finishing a new line, to skip the snap: the end
    stays exactly where you let go along the table's edge.
    **Reset connection points** in the line's editor lets both ends choose
-   their sides again. Pinned points are saved with the data model. **Click any relationship line** to edit it:
+   their sides again. Pinned points are saved with the data model. **Click any relationship line** to edit it. While its editor is open the line is selected: drawn bold in the accent colour above the rest, with its key columns highlighted, while every other line fades. The editor has:
    - **Both ends:** each end is exactly one, zero or one, one or many, or zero
      or many, as read in sentences: "Each *asset spec* has *zero or one*
      *class structure*" and "Each *class structure* has *one or many* *asset

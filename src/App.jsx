@@ -1581,6 +1581,8 @@ export default function App() {
 
   const { displayNodes, displayEdges } = useMemo(() => {
     const neighbours = new Set();
+    // The selected relationship (its editor is open) stands out above every other line.
+    const picked = relEdit?.id && edges.some((e) => e.id === relEdit.id) ? relEdit.id : null;
     const columnsByTable = new Map();
     const mark = (table, cols) => {
       if (!columnsByTable.has(table)) columnsByTable.set(table, new Set());
@@ -1625,6 +1627,24 @@ export default function App() {
         mark(r.from.table, r.from.columns);
         mark(r.to.table, r.to.columns);
       }
+      if (picked) {
+        const isPicked = e.id === picked;
+        if (isPicked) {
+          const r = e.data.relationship;
+          mark(r.from.table, r.from.columns);
+          mark(r.to.table, r.to.columns);
+        }
+        return {
+          ...e,
+          ...handles,
+          className: `${e.className}${isPicked ? ' picked' : ' faded'}`,
+          ...(isPicked && e.markerStart && { markerStart: `${e.markerStart}-picked` }),
+          ...(isPicked && e.markerEnd && { markerEnd: `${e.markerEnd}-picked` }),
+          label: isPicked ? e.data.relationship.phrase || e.data.relationship.label : undefined,
+          zIndex: isPicked ? 20 : 0,
+          type: lineStyle,
+        };
+      }
       return {
         ...e,
         ...handles,
@@ -1663,7 +1683,7 @@ export default function App() {
               target: tableId,
               ...lineageHandles(src.column, column, a, b),
               type: lineStyle,
-              className: `lineage-edge${connected ? ' active' : ''}${(focus || activeId) && !connected ? ' dimmed' : ''}`,
+              className: `lineage-edge${connected && !picked ? ' active' : ''}${picked ? ' faded' : (focus || activeId) && !connected ? ' dimmed' : ''}`,
               markerEnd: 'erd-lineage',
               reconnectable: false,
               label: connected ? `ƒx ${column} = ${short(d.rule)}` : undefined,
@@ -1742,7 +1762,7 @@ export default function App() {
     groupBoxes.current = new Map(groupNodes.map((n) => [n.id, n.position]));
 
     return { displayNodes: [...groupNodes, ...displayNodes], displayEdges };
-  }, [nodes, edges, activeId, selectedId, query, categoricalByTable, piiByTable, dqScores, editorFor, starByTable, proposal.meta, proposal.anchors, level, scope, editing, lineStyle, proposal.groups, proposal.derivations, showLineage, focus]);
+  }, [nodes, edges, relEdit?.id, activeId, selectedId, query, categoricalByTable, piiByTable, dqScores, editorFor, starByTable, proposal.meta, proposal.anchors, level, scope, editing, lineStyle, proposal.groups, proposal.derivations, showLineage, focus]);
 
   const filteredTables = useMemo(
     () =>
