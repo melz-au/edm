@@ -221,6 +221,9 @@ test('straightenSnap lines up the nearest line on each axis', () => {
   assert.deepEqual(straightenSnap(pairs), { dx: 30, dy: -5 });
   // Too far to snap: stays put.
   assert.deepEqual(straightenSnap([{ side: 'right', mine: { x: 0, y: 0 }, other: { x: 300, y: 200 } }]), { dx: 0, dy: 0 });
+  // Any distance, one axis: the smaller nudge wins and the other axis stays free.
+  assert.deepEqual(straightenSnap(pairs, Infinity, { oneAxis: true }), { dx: 0, dy: -5 });
+  assert.deepEqual(straightenSnap([{ side: 'right', mine: { x: 0, y: 0 }, other: { x: 300, y: 200 } }], Infinity, { oneAxis: true }), { dx: 0, dy: 200 });
 });
 
 test('tidyGroup lays a messy group out compactly where it is, without crossings or overlaps', () => {

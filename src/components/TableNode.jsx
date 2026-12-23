@@ -35,7 +35,9 @@ function TableNode({ data }) {
   // Every handle is a source: with ConnectionMode.Loose a line can start or end
   // at any of them, so it can join whichever side of the table faces the other.
   return (
-    <div className={`table-node level-${level}${status ? ` status-${status.id}` : ''}${table.external ? ' external' : ''}${table.proposed ? ' proposed' : ''}${star ? ` role-${star.role}` : ''}`}>
+    // nokey: Shift+drag on a table moves it (straightening its lines) rather
+    // than starting React Flow's Shift selection box.
+    <div className={`table-node nokey level-${level}${status ? ` status-${status.id}` : ''}${table.external ? ' external' : ''}${table.proposed ? ' proposed' : ''}${star ? ` role-${star.role}` : ''}`}>
       <Handle type="source" position={Position.Top} id={TABLE_HANDLE_TOP} className="erd-handle" />
       <Handle type="source" position={Position.Bottom} id={TABLE_HANDLE_BOTTOM} className="erd-handle" />
       <div className="table-node__header" title={[meta?.description ?? table.comment, table.id].filter(Boolean).join('\n')}>

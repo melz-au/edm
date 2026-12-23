@@ -1289,7 +1289,8 @@ export default function App() {
         if (a && b) pairs.push({ side: a.side, mine: a, other: b });
       }
     }
-    const { dx, dy } = straightenSnap(pairs, 48 / (rf.getViewport().zoom || 1));
+    // Always straighten the nearest line, however far out it is, on one axis only.
+    const { dx, dy } = straightenSnap(pairs, Infinity, { oneAxis: true });
     if (!dx && !dy) return changes;
     return changes.map((c) => (ids.has(c.id) ? { ...c, position: { x: c.position.x + dx, y: c.position.y + dy } } : c));
   };
@@ -1297,7 +1298,8 @@ export default function App() {
   const onNodesChangeWithGroups = (input) => {
     // Moving tables in the logical or conceptual view gives that view its own layout.
     if (input.some((c) => c.type === 'position' && c.dragging)) ownLayoutFor(level);
-    const changes = shiftHeld.current && lineStyle === 'smoothstep' ? straighten(input) : input;
+    // Shift while dragging snaps the table so a line runs straight, in any line style.
+    const changes = shiftHeld.current ? straighten(input) : input;
     const rest = [];
     for (const c of changes) {
       if (!c.id?.startsWith('group:')) {
